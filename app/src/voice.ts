@@ -1,50 +1,202 @@
-// Jarvis's voice, using the browser's free built-in speech (if the glasses offer it).
+// Jarvis's voice.
+// First choice: Google's natural AI voice (Gemini text-to-speech, free tier, tighter limits).
+// Fallback: the browser's free built-in voice, which sounds robotic on the glasses.
 
-export type VoiceStatus = 'checking' | 'british' | 'other' | 'none';
+import {getKey} from './brain';
 
-let chosen: SpeechSynthesisVoice | null = null;
+export type VoiceStatus =
+  | 'checking'
+  | 'google'
+  | 'google-limit'
+  | 'built-in'
+  | 'none';
 
-function pickVoice(): VoiceStatus {
-  if (!('speechSynthesis' in window)) return 'none';
-  const voices = window.speechSynthesis.getVoices();
-  if (voices.length === 0) return 'checking';
-  const british = voices.filter(v => v.lang?.toLowerCase().replace('_', '-').startsWith('en-gb'));
-  const male = british.find(v => /daniel|arthur|george|oliver|male|ryan|thomas/i.test(v.name));
-  chosen = male ?? british[0] ?? voices.find(v => v.lang?.toLowerCase().startsWith('en')) ?? voices[0];
-  return british.length > 0 ? 'british' : 'other';
+const TTS_MODEL_STORAGE = 'jarvis.ttsModel';
+const VOICE_NAME_STORAGE = 'jarvis.voiceName';
+const DEFAULT_VOICE_NAME = 'Charon'; // a calm, lower-pitched Google voice; change with #voice=Name
+const API = 'https://generativelanguage.googleapis.com/v1beta';
+
+const STYLE =
+  'Read this aloud in a calm, warm, unhurried voice with a refined southern English accent, ' +
+  'like a composed and quietly witty butler. Read only the words after the colon: ';
+
+let status: VoiceStatus = 'checking';
+const listeners = new Set<(s: VoiceStatus) => void>();
+function setStatus(s: VoiceStatus) {
+  status = s;
+  listeners.forEach(l => l(s));
 }
 
-/** Calls back with the voice status now, and again if the voice list loads later. */
 export function watchVoice(onStatus: (s: VoiceStatus) => void): () => void {
-  if (!('speechSynthesis' in window)) {
-    onStatus('none');
-    return () => {};
-  }
-  const update = () => onStatus(pickVoice());
-  update();
-  window.speechSynthesis.addEventListener?.('voiceschanged', update);
-  // Some browsers never fire the event; give up after a few seconds.
-  const timer = window.setTimeout(() => {
-    const s = pickVoice();
-    onStatus(s === 'checking' ? 'none' : s);
-  }, 4000);
-  return () => {
-    window.clearTimeout(timer);
-    window.speechSynthesis.removeEventListener?.('voiceschanged', update);
-  };
+  listeners.add(onStatus);
+  onStatus(status === 'checking' ? (getKey() ? 'google' : builtInAvailable() ? 'built-in' : 'none') : status);
+  return () => listeners.delete(onStatus);
 }
 
-export function speak(text: string): void {
-  if (!('speechSynthesis' in window)) return;
+// ---------- Built-in browser voice (fallback) ----------
+
+function builtInAvailable(): boolean {
+  return 'speechSynthesis' in window;
+}
+
+function pickBuiltInVoice(): SpeechSynthesisVoice | null {
+  if (!builtInAvailable()) return null;
+  const voices = window.speechSynthesis.getVoices();
+  const british = voices.filter(v => v.lang?.toLowerCase().replace('_', '-').startsWith('en-gb'));
+  return (
+    british.find(v => /daniel|arthur|george|oliver|male|ryan|thomas/i.test(v.name)) ??
+    british[0] ??
+    voices.find(v => v.lang?.toLowerCase().startsWith('en')) ??
+    null
+  );
+}
+
+function speakBuiltIn(text: string) {
+  if (!builtInAvailable()) return;
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  if (chosen) utterance.voice = chosen;
-  utterance.lang = chosen?.lang ?? 'en-GB';
-  utterance.rate = 0.95;
-  utterance.pitch = 0.9;
-  window.speechSynthesis.speak(utterance);
+  const u = new SpeechSynthesisUtterance(text);
+  const v = pickBuiltInVoice();
+  if (v) u.voice = v;
+  u.lang = v?.lang ?? 'en-GB';
+  u.rate = 0.95;
+  u.pitch = 0.9;
+  window.speechSynthesis.speak(u);
+}
+
+// ---------- Google AI voice ----------
+
+let audioCtx: AudioContext | null = null;
+let playing: AudioBufferSourceNode | null = null;
+let inflight: AbortController | null = null;
+let cache: {text: string; buffer: AudioBuffer} | null = null;
+
+/** Must be called directly inside a pinch/tap so the glasses allow sound to play later. */
+export function primeAudio() {
+  try {
+    if (typeof window.AudioContext !== 'function') return;
+    audioCtx ??= new window.AudioContext();
+    if (audioCtx.state === 'suspended') void audioCtx.resume();
+  } catch {
+    audioCtx = null;
+  }
+}
+
+async function findTtsModel(key: string, signal: AbortSignal): Promise<string[]> {
+  const saved = localStorage.getItem(TTS_MODEL_STORAGE);
+  if (saved) return [saved];
+  try {
+    const res = await fetch(`${API}/models?pageSize=1000`, {headers: {'x-goog-api-key': key}, signal});
+    if (res.ok) {
+      const data = await res.json();
+      const names: string[] = (data?.models ?? [])
+        .map((m: {name?: string}) => (m.name ?? '').replace(/^models\//, ''))
+        .filter((n: string) => /tts/i.test(n));
+      const score = (n: string) =>
+        (/flash/i.test(n) ? 0 : 10) + (/lite/i.test(n) ? 2 : 0) + (/pro/i.test(n) ? 5 : 0) + (/preview/i.test(n) ? 1 : 0);
+      const ranked = names.sort((a, b) => score(a) - score(b) || b.localeCompare(a, undefined, {numeric: true}));
+      if (ranked.length) return ranked.slice(0, 3);
+    }
+  } catch (err) {
+    if (signal.aborted) throw err;
+  }
+  return ['gemini-2.5-flash-preview-tts'];
+}
+
+function pcmToBuffer(ctx: AudioContext, base64: string, sampleRate: number): AudioBuffer {
+  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+  const samples = new Int16Array(bytes.buffer, 0, Math.floor(bytes.byteLength / 2));
+  const buffer = ctx.createBuffer(1, samples.length, sampleRate);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+  return buffer;
+}
+
+class LimitReached extends Error {}
+
+async function fetchGoogleVoice(text: string, signal: AbortSignal): Promise<AudioBuffer> {
+  const key = getKey();
+  if (!key || !audioCtx) throw new Error('no key or audio');
+  const voiceName = localStorage.getItem(VOICE_NAME_STORAGE) || DEFAULT_VOICE_NAME;
+
+  for (const model of await findTtsModel(key, signal)) {
+    const res = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      signal,
+      headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
+      body: JSON.stringify({
+        contents: [{parts: [{text: STYLE + text}]}],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName}}},
+        },
+      }),
+    });
+    if (res.status === 429) throw new LimitReached();
+    if (!res.ok) continue; // try the next model
+    const data = await res.json();
+    const part = (data?.candidates?.[0]?.content?.parts ?? []).find(
+      (p: {inlineData?: {data?: string}}) => p.inlineData?.data,
+    );
+    if (!part) continue;
+    localStorage.setItem(TTS_MODEL_STORAGE, model);
+    const mime: string = part.inlineData.mimeType ?? '';
+    if (/wav|mpeg|mp3|ogg/i.test(mime)) {
+      const bytes = Uint8Array.from(atob(part.inlineData.data), c => c.charCodeAt(0));
+      return audioCtx.decodeAudioData(bytes.buffer);
+    }
+    const rate = Number(/rate=(\d+)/.exec(mime)?.[1] ?? 24000);
+    return pcmToBuffer(audioCtx, part.inlineData.data, rate);
+  }
+  throw new Error('no voice model worked');
+}
+
+function play(buffer: AudioBuffer) {
+  if (!audioCtx) return;
+  playing?.stop();
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(audioCtx.destination);
+  src.start();
+  playing = src;
+}
+
+// ---------- Public ----------
+
+export async function speak(text: string): Promise<void> {
+  stopSpeaking();
+  if (cache?.text === text && audioCtx) {
+    play(cache.buffer); // replay without using up the free allowance
+    return;
+  }
+  if (getKey() && audioCtx) {
+    const controller = new AbortController();
+    inflight = controller;
+    const timer = window.setTimeout(() => controller.abort(), 20000);
+    try {
+      const buffer = await fetchGoogleVoice(text, controller.signal);
+      if (inflight !== controller) return; // a newer request replaced this one
+      cache = {text, buffer};
+      play(buffer);
+      setStatus('google');
+      return;
+    } catch (err) {
+      if (inflight !== controller) return;
+      setStatus(err instanceof LimitReached ? 'google-limit' : builtInAvailable() ? 'built-in' : 'none');
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+  speakBuiltIn(text);
 }
 
 export function stopSpeaking(): void {
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  inflight?.abort();
+  inflight = null;
+  try {
+    playing?.stop();
+  } catch {
+    /* already stopped */
+  }
+  playing = null;
+  if (builtInAvailable()) window.speechSynthesis.cancel();
 }

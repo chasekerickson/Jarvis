@@ -24,19 +24,25 @@ export interface Turn {
   text: string;
 }
 
-/** Reads #key=... (and optional #model=...) from the address, saves it, then hides it. */
+/** Reads #key=... (and optional #model=... / #voice=...) from the address, saves it, then hides it. */
 export function captureKeyFromAddress(): void {
   const hash = window.location.hash.replace(/^#/, '');
   if (!hash) return;
   const params = new URLSearchParams(hash);
   const key = params.get('key')?.trim();
   const model = params.get('model')?.trim();
+  const voice = params.get('voice')?.trim();
   if (key) localStorage.setItem(KEY_STORAGE, key);
   if (model) localStorage.setItem(MODEL_STORAGE, model);
-  if (key || model) {
+  if (voice) localStorage.setItem('jarvis.voiceName', voice);
+  if (key || model || voice) {
     // Remove the key from the visible address so it is not left lying around.
     history.replaceState(history.state, '', window.location.pathname + window.location.search);
   }
+}
+
+export function getKey(): string | null {
+  return localStorage.getItem(KEY_STORAGE);
 }
 
 export function hasKey(): boolean {

@@ -11,14 +11,15 @@ import {
   TextView,
 } from '@wearables-ui-toolkit/mrbd';
 import {ask, captureKeyFromAddress, hasKey, JarvisError, type Turn} from './brain';
-import {speak, stopSpeaking, watchVoice, type VoiceStatus} from './voice';
+import {primeAudio, speak, stopSpeaking, watchVoice, type VoiceStatus} from './voice';
 
 captureKeyFromAddress();
 
 const VOICE_LABEL: Record<VoiceStatus, string> = {
   checking: 'Voice: checking…',
-  british: 'Voice: British',
-  other: 'Voice: non-British fallback',
+  google: 'Voice: Google natural voice',
+  'google-limit': 'Voice: built-in (Google voice limit reached, try again shortly)',
+  'built-in': 'Voice: built-in (Google voice unavailable)',
   none: 'Voice: not available on this device',
 };
 
@@ -52,6 +53,7 @@ export default function App() {
   async function handleSend(text: string) {
     const q = text.trim();
     if (!q || thinking) return;
+    primeAudio();
     setQuestion('');
     setError(null);
     setThinking(true);
@@ -62,12 +64,12 @@ export default function App() {
     try {
       const answer = await ask(turns, q, controller.signal);
       setTurns(prev => [...prev, {role: 'user', text: q}, {role: 'model', text: answer}]);
-      speak(answer);
+      void speak(answer);
     } catch (err) {
       if (controller.signal.aborted) return;
       const message = err instanceof JarvisError ? err.message : 'Something went wrong, sir.';
       setError(message);
-      speak(message);
+      void speak(message);
     } finally {
       if (pending.current === controller) setThinking(false);
     }
@@ -140,7 +142,10 @@ export default function App() {
             <ButtonRail>
               <Button
                 title="Speak again"
-                onClick={() => speak(lastSpoken())}
+                onClick={() => {
+                  primeAudio();
+                  void speak(lastSpoken());
+                }}
                 aria-label="Speak the last answer again"
               />
             </ButtonRail>
