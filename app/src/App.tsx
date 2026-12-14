@@ -13,7 +13,7 @@ import {
 import {ask, captureKeyFromAddress, hasKey, JarvisError, type Turn} from './brain';
 import {primeAudio, speak, stopSpeaking, voiceProblem, watchVoice, type VoiceStatus} from './voice';
 
-const APP_VERSION = 'v3';
+const APP_VERSION = 'v4';
 
 captureKeyFromAddress();
 

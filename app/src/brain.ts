@@ -29,7 +29,8 @@ export function captureKeyFromAddress(): void {
   const hash = window.location.hash.replace(/^#/, '');
   if (!hash) return;
   const params = new URLSearchParams(hash);
-  const key = params.get('key')?.trim();
+  // Remove any spaces or line breaks that sneak in when copying the key.
+  const key = params.get('key')?.replace(/\s+/g, '');
   const model = params.get('model')?.trim();
   const voice = params.get('voice')?.trim();
   if (key) localStorage.setItem(KEY_STORAGE, key);
@@ -42,7 +43,7 @@ export function captureKeyFromAddress(): void {
 }
 
 export function getKey(): string | null {
-  return localStorage.getItem(KEY_STORAGE);
+  return localStorage.getItem(KEY_STORAGE)?.replace(/\s+/g, '') || null;
 }
 
 export function hasKey(): boolean {
@@ -67,7 +68,7 @@ function friendlyError(status: number, detail: string): JarvisError {
 }
 
 export async function ask(history: Turn[], question: string, signal?: AbortSignal): Promise<string> {
-  const key = localStorage.getItem(KEY_STORAGE);
+  const key = getKey();
   if (!key) throw new JarvisError('I have no key yet, sir. Please add it to the app address.');
 
   const saved = localStorage.getItem(MODEL_STORAGE);
