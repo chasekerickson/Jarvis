@@ -21,6 +21,8 @@ const STYLE =
   'like a composed and quietly witty butler. Read only the words after the colon: ';
 
 let status: VoiceStatus = 'checking';
+/** Plain-language reason the Google voice last failed, shown on screen to help fix it. */
+export let voiceProblem = '';
 const listeners = new Set<(s: VoiceStatus) => void>();
 function setStatus(s: VoiceStatus) {
   status = s;
@@ -115,7 +117,9 @@ class LimitReached extends Error {}
 
 async function fetchGoogleVoice(text: string, signal: AbortSignal): Promise<AudioBuffer> {
   const key = getKey();
-  if (!key || !audioCtx) throw new Error('no key or audio');
+  if (!key) throw new Error('no key saved');
+  if (!audioCtx) throw new Error('glasses would not open a sound channel');
+  const problems: string[] = [];
   const voiceName = localStorage.getItem(VOICE_NAME_STORAGE) || DEFAULT_VOICE_NAME;
 
   for (const model of await findTtsModel(key, signal)) {
@@ -132,12 +136,24 @@ async function fetchGoogleVoice(text: string, signal: AbortSignal): Promise<Audi
       }),
     });
     if (res.status === 429) throw new LimitReached();
-    if (!res.ok) continue; // try the next model
+    if (!res.ok) {
+      let msg = '';
+      try {
+        msg = (await res.json())?.error?.message ?? '';
+      } catch {
+        /* ignore */
+      }
+      problems.push(`${model} error ${res.status} ${msg}`.trim().slice(0, 120));
+      continue; // try the next model
+    }
     const data = await res.json();
     const part = (data?.candidates?.[0]?.content?.parts ?? []).find(
       (p: {inlineData?: {data?: string}}) => p.inlineData?.data,
     );
-    if (!part) continue;
+    if (!part) {
+      problems.push(`${model} sent no audio`);
+      continue;
+    }
     localStorage.setItem(TTS_MODEL_STORAGE, model);
     const mime: string = part.inlineData.mimeType ?? '';
     if (/wav|mpeg|mp3|ogg/i.test(mime)) {
@@ -147,7 +163,7 @@ async function fetchGoogleVoice(text: string, signal: AbortSignal): Promise<Audi
     const rate = Number(/rate=(\d+)/.exec(mime)?.[1] ?? 24000);
     return pcmToBuffer(audioCtx, part.inlineData.data, rate);
   }
-  throw new Error('no voice model worked');
+  throw new Error(problems.join('; ') || 'no voice model found for this key');
 }
 
 function play(buffer: AudioBuffer) {
@@ -168,19 +184,35 @@ export async function speak(text: string): Promise<void> {
     play(cache.buffer); // replay without using up the free allowance
     return;
   }
-  if (getKey() && audioCtx) {
+  if (getKey()) {
     const controller = new AbortController();
     inflight = controller;
     const timer = window.setTimeout(() => controller.abort(), 20000);
     try {
       const buffer = await fetchGoogleVoice(text, controller.signal);
       if (inflight !== controller) return; // a newer request replaced this one
+      if (audioCtx && audioCtx.state !== 'running') {
+        try {
+          await audioCtx.resume();
+        } catch {
+          /* checked below */
+        }
+      }
+      if (!audioCtx || audioCtx.state !== 'running') {
+        throw new Error(`glasses kept the sound channel ${audioCtx?.state ?? 'closed'}`);
+      }
       cache = {text, buffer};
       play(buffer);
+      voiceProblem = '';
       setStatus('google');
       return;
     } catch (err) {
       if (inflight !== controller) return;
+      voiceProblem = controller.signal.aborted
+        ? 'Google took too long to answer'
+        : err instanceof Error
+          ? err.message
+          : String(err);
       setStatus(err instanceof LimitReached ? 'google-limit' : builtInAvailable() ? 'built-in' : 'none');
     } finally {
       window.clearTimeout(timer);

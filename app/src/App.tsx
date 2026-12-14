@@ -11,7 +11,9 @@ import {
   TextView,
 } from '@wearables-ui-toolkit/mrbd';
 import {ask, captureKeyFromAddress, hasKey, JarvisError, type Turn} from './brain';
-import {primeAudio, speak, stopSpeaking, watchVoice, type VoiceStatus} from './voice';
+import {primeAudio, speak, stopSpeaking, voiceProblem, watchVoice, type VoiceStatus} from './voice';
+
+const APP_VERSION = 'v3';
 
 captureKeyFromAddress();
 
@@ -133,8 +135,13 @@ export default function App() {
                 ))}
 
                 <TextView as="p" textStyle={TextStyle.META2}>
-                  {VOICE_LABEL[voice]}
+                  {`${APP_VERSION} · ${VOICE_LABEL[voice]}`}
                 </TextView>
+                {voice !== 'google' && voiceProblem ? (
+                  <TextView as="p" textStyle={TextStyle.META2}>
+                    {`Reason: ${voiceProblem}`}
+                  </TextView>
+                ) : null}
               </div>
             </Panel>
           </ScrollView>
