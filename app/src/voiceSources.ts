@@ -1,4 +1,6 @@
-// Where Jarvis's natural British voice comes from, in order, all on the free Gemini key:
+// Where Jarvis's natural British voice comes from, in order:
+//   0. Google Cloud Text-to-Speech (cloudVoice.ts), when a Cloud voice key has been added.
+// Then, all on the free Gemini key:
 //   1. Every Gemini text-to-speech model the key can use. Each has its own free allowance,
 //      so when one runs out the next takes over. A model that hit its limit is rested until
 //      Google says it is available again.
@@ -9,6 +11,7 @@
 // If all of these are used up, voice.ts falls back to the built-in robotic voice.
 
 import {getKey} from './brain';
+import {fromCloud} from './cloudVoice';
 
 const API = 'https://generativelanguage.googleapis.com/v1beta';
 const LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
@@ -23,7 +26,7 @@ export class LimitReached extends Error {}
 export interface VoiceClip {
   pcm: Int16Array; // 16-bit mono samples
   rate: number;
-  source: 'tts' | 'live' | 'saved';
+  source: 'cloud' | 'tts' | 'live' | 'saved';
 }
 
 // ---------- Which models this key can use ----------
@@ -299,11 +302,22 @@ export async function saveLine(voiceName: string, text: string, clip: VoiceClip)
 
 /** Gets Jarvis's natural voice for the text, trying every free source. */
 export async function fetchNaturalVoice(text: string, prompt: string, voiceName: string, signal: AbortSignal): Promise<VoiceClip> {
-  const key = getKey();
-  if (!key) throw new Error('no key saved');
-  const models = await voiceModels(key, signal);
   const problems: string[] = [];
   let limited = false;
+
+  // First choice: Google Cloud voice (big free monthly allowance), if its key was added.
+  try {
+    const clip = await fromCloud(text, signal);
+    if (clip) return clip;
+  } catch (err) {
+    if (signal.aborted) throw err;
+    if (err instanceof LimitReached) limited = true;
+    problems.push(err instanceof Error ? err.message : String(err));
+  }
+
+  const key = getKey();
+  if (!key) throw new Error(problems.join('; ') || 'no key saved');
+  const models = await voiceModels(key, signal);
 
   const attempt = async (model: string, get: () => Promise<VoiceClip>): Promise<VoiceClip | null> => {
     if (isResting(model)) {

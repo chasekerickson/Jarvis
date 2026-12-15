@@ -1,3 +1,4 @@
+import {captureCloudKey} from './cloudVoice';
 import {addMemories, forgetMemories, memoryForPrompt, type MemoryKind} from './memory';
 
 // Jarvis's "brain": talks to Google's Gemini API.
@@ -38,7 +39,8 @@ export function captureKeyFromAddress(): void {
   if (key) localStorage.setItem(KEY_STORAGE, key);
   if (model) localStorage.setItem(MODEL_STORAGE, model);
   if (voice) localStorage.setItem('jarvis.voiceName', voice);
-  if (key || model || voice) {
+  const voiceKey = captureCloudKey(params);
+  if (key || model || voice || voiceKey) {
     // Remove the key from the visible address so it is not left lying around.
     history.replaceState(history.state, '', window.location.pathname + window.location.search);
   }

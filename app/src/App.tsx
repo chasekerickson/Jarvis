@@ -6,8 +6,9 @@ import {voiceProblem, type VoiceStatus} from './voice';
 import {Hud, type HudMode} from './Hud';
 import {Caption} from './Caption';
 import {useJarvis} from './useJarvis';
+import {cloudProblem, cloudUsageSummary, hasCloudKey} from './cloudVoice';
 
-const APP_VERSION = 'v10';
+const APP_VERSION = 'v11';
 
 captureKeyFromAddress();
 
@@ -101,7 +102,14 @@ export default function App() {
             error={error}
             latest={latest}
             dueReminders={dueReminders}
-            voiceNote={voice !== 'google' && voiceProblem ? `Voice reason: ${voiceProblem}` : ''}
+            voiceNote={
+              voice !== 'google' && voiceProblem
+                ? `Voice reason: ${voiceProblem}`
+                : hasCloudKey() && cloudProblem
+                  ? cloudProblem
+                  : ''
+            }
+            cloudUsage={hasCloudKey() && !cloudProblem ? `Cloud voice: ${cloudUsageSummary()} free characters used this month` : ''}
           />
 
           <div className="action-dock">

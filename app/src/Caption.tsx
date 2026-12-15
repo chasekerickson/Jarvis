@@ -16,6 +16,7 @@ export function Caption({
   latest,
   dueReminders,
   voiceNote,
+  cloudUsage,
 }: {
   booting: boolean;
   greeting: string | null;
@@ -27,6 +28,7 @@ export function Caption({
   latest: Exchange | null;
   dueReminders: MemoryItem[];
   voiceNote: string;
+  cloudUsage: string;
 }) {
   const note = latest
     ? [
@@ -48,6 +50,8 @@ export function Caption({
   else if ((chat === 'listening' || chat === 'hearing') && !latest) status = 'I’m listening, sir.';
   else if (!latest && !error && !dueReminders.length) status = greeting ?? 'At your service, sir.';
   const hint = !booting && keyReady && chat === 'off' && !latest ? 'Pinch Voice chat to talk.' : '';
+  // Shown in the bottom note line when nothing more important is there.
+  const usageNote = !booting && !latest && !voiceNote ? cloudUsage : '';
 
   return (
     <div className="caption" aria-live="polite">
@@ -96,10 +100,10 @@ export function Caption({
         </>
       ) : null}
 
-      {!booting && (note || voiceNote) ? (
+      {!booting && (note || voiceNote || usageNote) ? (
         <div className="clamp-1">
           <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
-            {note || voiceNote}
+            {note || voiceNote || usageNote}
           </TextView>
         </div>
       ) : null}
