@@ -31,7 +31,10 @@ export interface Exchange extends Answer {
 
 export type ChatState = 'off' | 'starting' | 'listening' | 'hearing' | 'thinking' | 'speaking';
 
-export function useJarvis() {
+/** onScan runs when the user asks Jarvis (by voice or typing) to scan something. */
+export function useJarvis(onScan: () => void) {
+  const onScanRef = useRef(onScan);
+  onScanRef.current = onScan;
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false); // answering a typed question
   const [searching, setSearching] = useState(false);
@@ -164,6 +167,7 @@ export function useJarvis() {
     try {
       const answer = await getAnswer(q);
       if (answer) void speak(answer.text);
+      if (answer?.scan) onScanRef.current();
     } catch (err) {
       const message = err instanceof JarvisError ? err.message : 'Something went wrong, sir.';
       setError(message);
@@ -247,6 +251,12 @@ export function useJarvis() {
         // Just noise or someone else talking: keep listening quietly.
         setChat('listening');
         listener.current?.resume();
+        return;
+      }
+      if (answer.scan) {
+        endChat(false);
+        void speak(answer.text);
+        onScanRef.current();
         return;
       }
       reply = answer.text;

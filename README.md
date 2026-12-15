@@ -34,3 +34,23 @@ When Google's free natural voice runs out, Jarvis downloads (once, ~115 MB) and 
 Kokoro, an open-source British voice that runs on the device: free and unlimited.
 Choose the voice with `#backupvoice=george` (or fable, lewis, daniel).
 Code: `app/src/backupVoice.ts`, `app/src/kokoroWorker.ts`.
+
+## Scan to 3D hologram (v13)
+
+Say **"Jarvis, scan this"** (or pinch **Scan**, the camera button). Jarvis takes a photo, sends it
+to a free AI service on Hugging Face (Microsoft TRELLIS.2, with two backups), and shows the result
+as a spinning **blue hologram**: outline only, no colours, with the AI's best guess for the back.
+
+- **Colour / Hologram** switches between the blue outline and the full-colour model.
+- The **spin bar**: press left/right on the glasses to turn the model. On the phone, drag it.
+- **Save** downloads the 3D file (`.glb`) for Blender later.
+- **Scans** (the bookmark button) lists every scan, with the photo.
+
+**Setup (free, one time, no card):** make a free Hugging Face account, create an access token
+with **Write** permission, and open Jarvis once with `#hfkey=` followed by the token at the end of the address,
+on both the glasses and the phone. The key is stored on that device only and removed from the address.
+Scans are saved on the device and in a **private** `jarvis-scans` folder in your own Hugging Face account,
+so the phone and the glasses share them.
+
+**Limits:** the free allowance is roughly 3 scans a day. When it is used up, Jarvis says so; it refreshes within a day.
+Photos you scan are sent to Hugging Face's servers to be processed.

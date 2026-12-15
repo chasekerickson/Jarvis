@@ -284,3 +284,84 @@ body {
     animation: none !important;
   }
 }
+
+/* ===== Scan screen ===== */
+
+.scan-screen {
+  --t: 1.5s;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.scan-heading {
+  display: flex;
+  justify-content: center;
+  padding-block-start: var(--uit-spacing-small);
+}
+
+.scan-window {
+  position: relative;
+  min-block-size: 0;
+  display: grid;
+  place-items: center;
+  padding-inline: var(--uit-spacing-large);
+}
+
+.scan-3d {
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+}
+.scan-3d canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.scan-photo {
+  position: relative;
+  block-size: 100%;
+  max-inline-size: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--uit-corner-radius-medium);
+}
+.scan-photo img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  /* Tint the photo blue so it reads as part of the hologram. */
+  filter: grayscale(1) sepia(1) hue-rotate(160deg) saturate(3) brightness(0.8);
+  opacity: 0.7;
+}
+.scan-line {
+  position: absolute;
+  inset-inline: 0;
+  block-size: 1%;
+  inset-block-start: 0;
+  background-color: var(--uit-color-accent-cyan);
+  box-shadow: 0 0 var(--uit-spacing-medium) var(--uit-color-accent-cyan);
+  animation: scan-sweep calc(var(--t) * 1.6) ease-in-out infinite alternate;
+}
+@keyframes scan-sweep {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(9900%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scan-line {
+    animation: none;
+    inset-block-start: 48%;
+  }
+}
+
+.scan-list {
+  min-block-size: 0;
+  padding-inline: var(--uit-spacing-large);
+}
