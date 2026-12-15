@@ -31,6 +31,7 @@ import {getHfKey} from './hfKey';
 import {identifyObject, sizeLabel, type ObjectInfo} from './scanBrain';
 import {useHologramVoice, type HoloVoiceState} from './useHologramVoice';
 import {ScanList, type ListedScan} from './ScanList';
+import {useFloating} from './useFloating';
 import {primeAudio} from '../voice';
 import type {Hologram, HologramMode} from './hologram';
 
@@ -200,6 +201,11 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
   useEffect(() => holoRef.current?.setMode(mode), [mode]);
 
+  // After a few quiet seconds, only the hologram is left, floating in view.
+  const floating = useFloating(phase === 'viewer', () =>
+    requestAnimationFrame(() => micRef.current?.getElement()?.focus()),
+  );
+
   const voice = useHologramVoice({
     scanId: phase === 'viewer' && current ? current.info.id : null,
     object,
@@ -228,8 +234,10 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
     phase === 'viewer' ? (mode === 'wire' ? 'HOLOGRAM' : 'FULL COLOUR') : phase === 'list' ? 'YOUR SCANS' : 'SCAN';
 
   return (
-    <div className="scan-screen">
-      <div className="scan-heading">
+    <div
+      className={`scan-screen${phase === 'viewer' ? ' scan-screen--viewer' : ''}${floating ? ' scan-screen--float' : ''}`}
+    >
+      <div className="scan-heading" inert={floating}>
         <TextView as="p" textStyle={TextStyle.META2_EMPHASIZED} textColor={TextColor.SECONDARY}>
           {heading}
         </TextView>
@@ -255,7 +263,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
         </div>
       )}
 
-      <div className="caption">
+      <div className="caption" inert={floating}>
         {phase !== 'viewer' && phase !== 'list' ? (
           <div className="clamp-3">
             <TextView
@@ -293,7 +301,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
         ) : null}
       </div>
 
-      <div className="action-dock">
+      <div className="action-dock" inert={floating}>
         {phase === 'viewer' ? (
           <IsolatedControl
             icon={arrowClockwiseOutline}

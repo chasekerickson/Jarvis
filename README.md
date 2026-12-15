@@ -61,3 +61,8 @@ so the phone and the glasses share them.
 
 **Limits:** the free allowance is roughly 3 scans a day. When it is used up, Jarvis says so; it refreshes within a day.
 Photos you scan are sent to Hugging Face's servers to be processed.
+
+**Floating view (v15):** the hologram fills the whole display. After 5 seconds without a press, the title,
+text and buttons fade away so only the hologram is left, floating in the air (black is see-through on
+the glasses). Any press, pinch or touch brings the controls back (that press does nothing else).
+Voice commands keep working while the controls are hidden.

@@ -327,7 +327,8 @@ body {
   max-inline-size: 100%;
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: var(--uit-corner-radius-medium);
+  /* Fade the photo out towards its edges so there is no hard frame. */
+  mask-image: radial-gradient(closest-side, #000 55%, transparent);
 }
 .scan-photo img {
   inline-size: 100%;
@@ -364,4 +365,39 @@ body {
 .scan-list {
   min-block-size: 0;
   padding-inline: var(--uit-spacing-large);
+}
+
+/* Hologram view: the model fills the whole display; the labels and controls sit on top
+   of it and fade away so the hologram floats on its own. */
+.scan-screen > * {
+  grid-column: 1;
+}
+.scan-screen--viewer .scan-heading,
+.scan-screen--viewer .caption,
+.scan-screen--viewer .action-dock {
+  position: relative;
+  z-index: 1;
+  transition: opacity calc(var(--t) * 0.4) ease;
+  min-inline-size: 0;
+}
+.scan-screen--viewer .scan-heading {
+  grid-row: 1;
+}
+.scan-screen--viewer .caption {
+  grid-row: 3;
+}
+.scan-screen--viewer .action-dock {
+  grid-row: 4;
+  min-inline-size: 0;
+}
+.scan-screen--viewer .scan-window {
+  grid-row: 1 / -1;
+  padding-inline: 0;
+}
+.scan-screen--float .scan-heading,
+.scan-screen--float .caption,
+.scan-screen--float .action-dock {
+  opacity: 0;
+  pointer-events: none;
+  min-inline-size: 0;
 }

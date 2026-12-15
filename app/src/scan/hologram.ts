@@ -179,7 +179,7 @@ export async function createHologram(host: HTMLElement, glb: Blob): Promise<Holo
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000000);
-  scene.fog = new THREE.Fog(0x000000, 2.6, 5.2);
+  scene.fog = new THREE.Fog(0x000000, 4.2, 7);
   const spinner = new THREE.Group();
   spinner.add(wireHolder, colorHolder);
   scene.add(spinner, ring);
@@ -189,7 +189,7 @@ export async function createHologram(host: HTMLElement, glb: Blob): Promise<Holo
   scene.add(sun);
 
   const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 20);
-  camera.position.set(0, 0.5, 3.5);
+  camera.position.set(0, 0.6, 5.4);
   camera.lookAt(0, 0, 0);
 
   const renderer = new THREE.WebGLRenderer({antialias: true});
@@ -212,7 +212,7 @@ export async function createHologram(host: HTMLElement, glb: Blob): Promise<Holo
     wireHolder.visible = mode === 'wire';
     colorHolder.visible = mode === 'color';
     ring.visible = mode === 'wire';
-    scene.fog = mode === 'wire' ? new THREE.Fog(0x000000, 2.6, 5.2) : null;
+    scene.fog = mode === 'wire' ? new THREE.Fog(0x000000, 4.2, 7) : null;
   };
   applyMode();
 
