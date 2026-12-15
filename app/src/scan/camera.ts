@@ -1,32 +1,17 @@
 // Takes one photo with the glasses (or phone) camera.
 
+import {CameraError, openCamera} from './openCamera';
+
+export {CameraError};
+
 /** Longest side of the photo sent for 3D (bigger costs time without helping the model). */
 const MAX_SIDE = 1024;
 /** Frames to let the camera settle its exposure before taking the picture. */
 const SETTLE_FRAMES = 12;
 
-export class CameraError extends Error {}
-
 export async function takePhoto(): Promise<Blob> {
-  if (!navigator.mediaDevices?.getUserMedia) throw new CameraError('This device does not allow camera access.');
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: {ideal: 'environment'},
-        width: {ideal: 1920},
-        height: {ideal: 1440},
-      },
-      audio: false,
-    });
-  } catch (err) {
-    const name = err instanceof DOMException ? err.name : '';
-    throw new CameraError(
-      name === 'NotAllowedError'
-        ? 'Camera permission was refused. Allow the camera for Jarvis and try again.'
-        : `The camera would not start (${name || 'unknown problem'}).`,
-    );
-  }
+  // Portrait 720 x 1280 is one of the glasses' native camera modes.
+  const stream = await openCamera({facingMode: {ideal: 'environment'}, width: {ideal: 720}, height: {ideal: 1280}});
   try {
     const video = document.createElement('video');
     video.muted = true;

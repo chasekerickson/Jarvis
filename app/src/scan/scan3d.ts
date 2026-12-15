@@ -51,7 +51,7 @@ const SERVICES: Service[] = [
       const pre = await app.predict('/preprocess_image', {
         input: handle_file(photo),
       });
-      status('Building the 3D shape…');
+      status('Building the 3D shape (usually a minute or two)…');
       const out = await app.predict('/generate_glb', {
         image: Array.isArray(pre.data) ? pre.data[0] : null,
         seed: 0,
@@ -70,7 +70,7 @@ const SERVICES: Service[] = [
         token: asHfToken(key),
       });
       await app.predict('/start_session', {}).catch(() => {});
-      status('Building the 3D shape…');
+      status('Building the 3D shape (usually a minute or two)…');
       const out = await app.predict('/generate_and_extract_glb', {
         image: handle_file(photo),
         multiimages: [],
@@ -88,7 +88,7 @@ const SERVICES: Service[] = [
       const app = await Client.connect('stabilityai/stable-fast-3d', {
         token: asHfToken(key),
       });
-      status('Building the 3D shape…');
+      status('Building the 3D shape (usually a minute or two)…');
       const out = await app.predict('/run_button', {
         input_image: handle_file(photo),
         foreground_ratio: 0.85,

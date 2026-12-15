@@ -41,6 +41,12 @@ import type {Hologram, HologramMode} from './hologram';
 
 type Phase = 'shooting' | 'building' | 'viewer' | 'list' | 'problem';
 
+/** "0:42" */
+function formatElapsed(ms: number): string {
+  const sec = Math.floor(ms / 1000);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
 /** Asks Jarvis what the object is, but never lets that hold up or break the scan. */
 function identifyQuietly(photo: Blob): Promise<ObjectInfo | undefined> {
   return identifyObject(photo).catch(() => undefined);
@@ -49,6 +55,9 @@ function identifyQuietly(photo: Blob): Promise<ObjectInfo | undefined> {
 export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: () => void}) {
   const [phase, setPhase] = useState<Phase>(start === 'new' ? 'shooting' : 'list');
   const [status, setStatus] = useState('');
+  // When the current scan started, to show a running timer so it's clear Jarvis is still working.
+  const [startedAt, setStartedAt] = useState(0);
+  const [, tick] = useState(0);
   const [note, setNote] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [current, setCurrent] = useState<{
@@ -73,6 +82,12 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
     return () => cancelAnimationFrame(frame);
   }, [phase]);
 
+  useEffect(() => {
+    if (phase !== 'shooting' && phase !== 'building') return;
+    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [phase]);
+
   useBackNavigation(() => {
     if (phase === 'viewer' && start === 'list') return void showList();
     onClose();
@@ -87,13 +102,15 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
     primeAudio();
     setPhase('shooting');
     setNote('');
-    setStatus('Hold still, sir…');
+    setStartedAt(Date.now());
+    setStatus('Opening the camera…');
     try {
       if (!getHfKey()) {
         throw new Error('Scanning needs your free Hugging Face key first. Add #hfkey=… to the Jarvis address.');
       }
       const photo = await takePhoto();
       if (!alive()) return;
+      setStatus('Photo taken. Sending it off…');
       setPhotoUrl(URL.createObjectURL(photo));
       setPhase('building');
       // While the 3D model builds, Jarvis works out what the object is and its size.
@@ -141,6 +158,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   async function open(scan: ScanInfo) {
     const id = ++run.current;
     primeAudio();
+    setStartedAt(Date.now());
     setStatus('Fetching the model…');
     setPhase('building');
     setPhotoUrl(null);
@@ -276,13 +294,15 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
       <div className="caption" inert={floating}>
         {phase !== 'viewer' && phase !== 'list' ? (
-          <div className="clamp-3">
+          <div className={phase === 'problem' ? 'clamp-6' : 'clamp-3'}>
             <TextView
               as="p"
               textStyle={TextStyle.BODY2}
               textColor={phase === 'problem' ? TextColor.PRIMARY : TextColor.SECONDARY}
             >
-              {status}
+              {(phase === 'shooting' || phase === 'building') && startedAt
+                ? `${status} ${formatElapsed(Date.now() - startedAt)}`
+                : status}
             </TextView>
           </div>
         ) : null}

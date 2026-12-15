@@ -1,6 +1,7 @@
 // Watches your hand through the glasses camera, on the device itself (Google's free
 // MediaPipe hand model: nothing is uploaded). Reports 21 points on the hand, about 15 times a second.
 
+import {openCamera} from './openCamera';
 import type {NormalizedLandmark} from '@mediapipe/tasks-vision';
 import wasmLoaderUrl from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url';
 import wasmBinaryUrl from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url';
@@ -20,7 +21,6 @@ export interface HandTracker {
 
 /** Starts the camera and calls onHand with the hand's points (or null when no hand is seen). */
 export async function startHandTracking(onHand: (hand: HandPoints | null) => void): Promise<HandTracker> {
-  if (!navigator.mediaDevices?.getUserMedia) throw new HandTrackingError('This device does not allow camera access.');
   const vision = await import('@mediapipe/tasks-vision');
   const fileset = {
     wasmLoaderPath: new URL(wasmLoaderUrl, location.href).href,
@@ -46,23 +46,15 @@ export async function startHandTracking(onHand: (hand: HandPoints | null) => voi
 
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: {ideal: 'environment'},
-        width: {ideal: 640},
-        height: {ideal: 480},
-        frameRate: {ideal: TARGET_FPS},
-      },
-      audio: false,
+    stream = await openCamera({
+      facingMode: {ideal: 'environment'},
+      width: {ideal: 480},
+      height: {ideal: 640},
+      frameRate: {ideal: TARGET_FPS},
     });
   } catch (err) {
     landmarker.close();
-    const name = err instanceof DOMException ? err.name : '';
-    throw new HandTrackingError(
-      name === 'NotAllowedError'
-        ? 'Camera permission was refused.'
-        : `The camera would not start (${name || 'unknown problem'}).`,
-    );
+    throw new HandTrackingError(err instanceof Error ? err.message : 'The camera would not start.');
   }
   const video = document.createElement('video');
   video.muted = true;

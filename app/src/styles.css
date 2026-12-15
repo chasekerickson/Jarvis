@@ -63,7 +63,8 @@ body.jarvis-drag {
 }
 
 .clamp-1 > *,
-.clamp-3 > * {
+.clamp-3 > *,
+.clamp-6 > * {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -75,6 +76,10 @@ body.jarvis-drag {
 .clamp-3 > * {
   -webkit-line-clamp: 3;
   line-clamp: 3;
+}
+.clamp-6 > * {
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
 }
 
 /* ===== Jarvis HUD (original design) =====

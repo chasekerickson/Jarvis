@@ -3,6 +3,7 @@
 // Fallback: the browser's free built-in voice, which sounds robotic on the glasses.
 
 import {getKey} from './brain';
+import {onGlasses} from './device';
 import {prepareBackupVoice, sayWithBackup, splitSentences} from './backupVoice';
 import {fetchNaturalVoice, LimitReached, saveLine, savedLine, type VoiceClip} from './voiceSources';
 
@@ -316,7 +317,8 @@ export async function speak(text: string): Promise<void> {
   inflight = null;
   if (spoke) return;
   // Google's free voice ran out: fetch the backup voice in the background for next time.
-  if (limited) prepareBackupVoice();
+  // The on-device voice is a 115 MB download and heavy to run: fine on a phone, too much for the glasses.
+  if (limited && !onGlasses) prepareBackupVoice();
   return speakBuiltIn(text);
 }
 
