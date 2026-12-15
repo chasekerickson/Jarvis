@@ -8,14 +8,14 @@ import {
 } from '@wearables-ui-toolkit/icons';
 import {ScanScreen} from './scan/ScanScreen';
 import {captureKeyFromAddress} from './brain';
-import {voiceProblem, type VoiceStatus} from './voice';
+import {primeAudio, voiceProblem, type VoiceStatus} from './voice';
 import {Hud, type HudMode} from './Hud';
 import {Caption} from './Caption';
 import {useJarvis} from './useJarvis';
 import {backupVoiceNote, watchBackupVoice} from './backupVoice';
 import {cloudProblem, cloudUsageSummary, hasCloudKey} from './cloudVoice';
 
-const APP_VERSION = 'v13';
+const APP_VERSION = 'v14';
 
 captureKeyFromAddress();
 
@@ -177,6 +177,7 @@ export default function App() {
                   icon={cameraBadgeAIFilled}
                   onClick={() => {
                     endChat(false);
+                    primeAudio();
                     openScan('new');
                   }}
                   aria-label="Scan what you are looking at into a 3D hologram"
@@ -186,6 +187,7 @@ export default function App() {
                   icon={bookmarkStackFilled}
                   onClick={() => {
                     endChat(false);
+                    primeAudio();
                     openScan('list');
                   }}
                   aria-label="Show your saved 3D scans"

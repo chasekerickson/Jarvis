@@ -1,5 +1,6 @@
 // The scan screen: takes a photo, has it turned into a 3D model, and shows it as a
-// spinning blue hologram (or in full colour). Also lists your earlier scans.
+// spinning blue hologram (or in full colour). Jarvis then says what the object is and
+// roughly how big, and listens for voice commands. Also lists your earlier scans.
 
 import {useEffect, useRef, useState} from 'react';
 import {
@@ -10,7 +11,6 @@ import {
   type ButtonHandle,
   TextStyle,
   TextView,
-  VerticalList,
   useBackNavigation,
 } from '@wearables-ui-toolkit/mrbd';
 import {
@@ -21,26 +21,32 @@ import {
   bookmarkStackFilled,
   cubeFilled,
   cubeOutline,
+  microphoneFilled,
+  microphoneSlashFilled,
 } from '@wearables-ui-toolkit/icons';
 import {CameraError, takePhoto} from './camera';
 import {photoTo3d, ScanLimitReached} from './scan3d';
-import {listScans, saveScan, scanFile, type ScanInfo} from './scanStore';
+import {listScans, rememberObject, saveScan, scanFile, type ScanInfo} from './scanStore';
 import {getHfKey} from './hfKey';
+import {identifyObject, sizeLabel, type ObjectInfo} from './scanBrain';
+import {useHologramVoice, type HoloVoiceState} from './useHologramVoice';
+import {ScanList, type ListedScan} from './ScanList';
+import {primeAudio} from '../voice';
 import type {Hologram, HologramMode} from './hologram';
 
 type Phase = 'shooting' | 'building' | 'viewer' | 'list' | 'problem';
 
-interface ListedScan extends ScanInfo {
-  thumb?: string;
-}
+const VOICE_LINE: Record<HoloVoiceState, string> = {
+  off: 'Mic off. Pinch Talk to give voice commands.',
+  speaking: '',
+  listening: 'Listening: say colour, turn it around, stop spinning, save, or back.',
+  hearing: 'Listening…',
+  thinking: 'One moment…',
+};
 
-function when(time: number): string {
-  return new Date(time).toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+/** Asks Jarvis what the object is, but never lets that hold up or break the scan. */
+function identifyQuietly(photo: Blob): Promise<ObjectInfo | undefined> {
+  return identifyObject(photo).catch(() => undefined);
 }
 
 export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: () => void}) {
@@ -54,6 +60,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   } | null>(null);
   const [mode, setMode] = useState<HologramMode>('wire');
   const [scans, setScans] = useState<ListedScan[] | null>(null);
+  const [object, setObject] = useState<ObjectInfo | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const holoRef = useRef<Hologram | null>(null);
   const run = useRef(0);
@@ -61,8 +68,9 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const toggleRef = useRef<ButtonHandle>(null);
   const newScanRef = useRef<ButtonHandle>(null);
   const backRef = useRef<ButtonHandle>(null);
+  const micRef = useRef<ButtonHandle>(null);
   useEffect(() => {
-    const next = phase === 'viewer' ? toggleRef : phase === 'problem' ? newScanRef : phase === 'list' ? null : backRef;
+    const next = phase === 'viewer' ? micRef : phase === 'problem' ? newScanRef : phase === 'list' ? null : backRef;
     const frame = requestAnimationFrame(() => next?.current?.getElement()?.focus());
     return () => cancelAnimationFrame(frame);
   }, [phase]);
@@ -77,6 +85,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   async function newScan() {
     const id = ++run.current;
     const alive = () => run.current === id;
+    primeAudio();
     setPhase('shooting');
     setNote('');
     setStatus('Hold still, sir…');
@@ -88,12 +97,16 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       if (!alive()) return;
       setPhotoUrl(URL.createObjectURL(photo));
       setPhase('building');
+      // While the 3D model builds, Jarvis works out what the object is and its size.
+      const identifying = identifyQuietly(photo);
       const {model, service} = await photoTo3d(photo, (s) => alive() && setStatus(s));
       if (!alive()) return;
       setStatus('Saving…');
-      const {info, cloudNote} = await saveScan(photo, model, service);
+      const found = await identifying;
+      const {info, cloudNote} = await saveScan(photo, model, service, found);
       if (!alive()) return;
       setNote(cloudNote);
+      setObject(found ?? null);
       setCurrent({info, model});
       setMode('wire');
       setPhase('viewer');
@@ -127,12 +140,22 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   }
 
   async function open(scan: ScanInfo) {
+    const id = ++run.current;
+    primeAudio();
     setStatus('Fetching the model…');
     setPhase('building');
     setPhotoUrl(null);
     try {
+      // Older scans may not have been identified yet: do it now, alongside fetching the model.
+      const identifying = scan.object
+        ? Promise.resolve(scan.object)
+        : scanFile(scan.id, 'photo').then((p) => (p ? identifyQuietly(p) : undefined));
       const model = await scanFile(scan.id, 'model');
       if (!model) throw new Error('model file missing');
+      const found = await identifying;
+      if (run.current !== id) return;
+      if (found && !scan.object) void rememberObject(scan.id, found);
+      setObject(found ?? null);
       setCurrent({info: scan, model});
       setMode('wire');
       setPhase('viewer');
@@ -177,6 +200,20 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
   useEffect(() => holoRef.current?.setMode(mode), [mode]);
 
+  const voice = useHologramVoice({
+    scanId: phase === 'viewer' && current ? current.info.id : null,
+    object,
+    mode,
+    holo: holoRef,
+    actions: {
+      setMode,
+      save: saveFile,
+      newScan: () => void newScan(),
+      showScans: () => void showList(),
+      back: onClose,
+    },
+  });
+
   function saveFile() {
     if (!current) return;
     const a = document.createElement('a');
@@ -199,29 +236,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       </div>
 
       {phase === 'list' ? (
-        <VerticalList className="scan-list" aria-label="Your scans">
-          {scans === null ? (
-            <TextView as="p" textStyle={TextStyle.BODY2} textColor={TextColor.SECONDARY}>
-              Looking for your scans…
-            </TextView>
-          ) : scans.length === 0 ? (
-            <TextView as="p" textStyle={TextStyle.BODY2}>
-              No scans yet. Pinch New scan, or say “Jarvis, scan this”.
-            </TextView>
-          ) : (
-            scans.map((s) => (
-              <Button
-                key={s.id}
-                title={when(s.createdAt)}
-                subtitle={s.service}
-                avatarSrc={s.thumb}
-                avatarAlt="Photo of the scanned object"
-                icon={s.thumb ? undefined : cubeOutline}
-                onClick={() => void open(s)}
-              />
-            ))
-          )}
-        </VerticalList>
+        <ScanList scans={scans} onOpen={(scan) => void open(scan)} />
       ) : (
         <div className="scan-window" aria-live="polite">
           {phase === 'viewer' ? (
@@ -249,6 +264,23 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               textColor={phase === 'problem' ? TextColor.PRIMARY : TextColor.SECONDARY}
             >
               {status}
+            </TextView>
+          </div>
+        ) : null}
+        {phase === 'viewer' && object ? (
+          <div className="clamp-1">
+            <TextView as="p" textStyle={TextStyle.BODY2_EMPHASIZED}>
+              {object.name.replace(/^(a|an|the) /i, '').replace(/^./, (c) => c.toUpperCase())}
+            </TextView>
+            <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
+              {sizeLabel(object)}
+            </TextView>
+          </div>
+        ) : null}
+        {phase === 'viewer' && (voice.note || VOICE_LINE[voice.state]) ? (
+          <div className="clamp-1">
+            <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
+              {voice.note || VOICE_LINE[voice.state]}
             </TextView>
           </div>
         ) : null}
@@ -284,6 +316,16 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
             />
           ) : null}
           {phase === 'viewer' ? (
+            <Button
+              ref={micRef}
+              title={voice.micOn ? 'Mute' : 'Talk'}
+              icon={voice.micOn ? microphoneFilled : microphoneSlashFilled}
+              showLoader={voice.state === 'thinking'}
+              onClick={voice.toggleMic}
+              aria-label={voice.micOn ? 'Stop Jarvis listening' : 'Give Jarvis voice commands'}
+            />
+          ) : null}
+          {phase === 'viewer' ? (
             <Button title="Save" icon={arrowDownloadOutline} onClick={saveFile} aria-label="Save the 3D file (.glb)" />
           ) : null}
           {phase === 'list' || phase === 'problem' ? (
@@ -295,7 +337,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               aria-label="Take a new scan"
             />
           ) : null}
-          {phase === 'viewer' || phase === 'problem' ? (
+          {phase === 'problem' ? (
             <Button
               title="Scans"
               icon={bookmarkStackFilled}

@@ -287,3 +287,24 @@ export async function ask(
   if (!text) throw new JarvisError('The search came back empty, sir. Perhaps rephrase?');
   return {text, sources, memoryNote, heard, endChat};
 }
+
+/**
+ * One structured request to Gemini in Jarvis's persona: give it text, photos or voice clips
+ * (as Gemini "parts") and a JSON schema, get the parsed reply back.
+ */
+export async function askJson<T>(instructions: string, parts: object[], schema: object, signal?: AbortSignal): Promise<T> {
+  const res = await callGemini(
+    {
+      systemInstruction: {parts: [{text: `${PERSONA}\n\n${instructions}`}]},
+      contents: [{role: 'user', parts}],
+      generationConfig: {responseMimeType: 'application/json', responseSchema: schema},
+    },
+    signal,
+  );
+  if (res.status !== 200) throw friendlyError(res.status, res.detail);
+  try {
+    return JSON.parse(textOf(res.data));
+  } catch {
+    throw new JarvisError('Google sent back something I could not read, sir.');
+  }
+}

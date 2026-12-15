@@ -11,6 +11,8 @@ export interface Hologram {
   /** Turn the model to an angle (radians); it keeps spinning slowly from there. */
   setAngle(angle: number): void;
   nudge(delta: number): void;
+  /** Turn the slow automatic spin on or off. */
+  setSpinning(on: boolean): void;
   dispose(): void;
 }
 
@@ -215,12 +217,19 @@ export async function createHologram(host: HTMLElement, glb: Blob): Promise<Holo
   applyMode();
 
   let heldUntil = 0;
+  let spinning = true;
+  let turnTo: number | null = null;
   let last = performance.now();
   let frame = 0;
   const tick = (now: number) => {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    if (now > heldUntil) spinner.rotation.y += SPIN_PER_SECOND * dt;
+    if (turnTo !== null) {
+      // Ease towards a requested angle (voice "turn left" / "show me the back").
+      const gap = turnTo - spinner.rotation.y;
+      spinner.rotation.y += gap * Math.min(1, dt * 5);
+      if (Math.abs(gap) < 0.01) turnTo = null;
+    } else if (spinning && now > heldUntil) spinner.rotation.y += SPIN_PER_SECOND * dt;
     // A gentle flicker, as holograms do.
     lineMat.opacity = 0.75 + 0.1 * Math.sin(now / 90) * Math.sin(now / 370);
     renderer.render(scene, camera);
@@ -255,8 +264,11 @@ export async function createHologram(host: HTMLElement, glb: Blob): Promise<Holo
       spinner.rotation.y = angle;
       heldUntil = performance.now() + HOLD_AFTER_TOUCH_MS;
     },
+    setSpinning(on) {
+      spinning = on;
+    },
     nudge(delta) {
-      spinner.rotation.y += delta;
+      turnTo = (turnTo ?? spinner.rotation.y) + delta;
       heldUntil = performance.now() + HOLD_AFTER_TOUCH_MS;
     },
     dispose() {

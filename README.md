@@ -44,7 +44,14 @@ as a spinning **blue hologram**: outline only, no colours, with the AI's best gu
 - **Colour / Hologram** switches between the blue outline and the full-colour model.
 - The **spin bar**: press left/right on the glasses to turn the model. On the phone, drag it.
 - **Save** downloads the 3D file (`.glb`) for Blender later.
-- **Scans** (the bookmark button) lists every scan, with the photo.
+- **Scans** (the bookmark button) lists every scan, with the photo and what it is.
+
+**After the model appears (v14):** Jarvis says what the object is and roughly how big it is
+(estimated from the photo, shown on screen in feet and inches), then listens. Say things like
+"show colour", "hologram", "turn it around", "turn left", "stop spinning", "spin", "save it",
+"scan something else", "show my scans", "go back" or "stop listening", or ask about the object
+("how tall is it?"). Pinch **Mute / Talk** to switch the mic off or on. The mic switches itself off
+after two quiet minutes. Each spoken command uses one of your free Google requests.
 
 **Setup (free, one time, no card):** make a free Hugging Face account, create an access token
 with **Write** permission, and open Jarvis once with `#hfkey=` followed by the token at the end of the address,

@@ -3,11 +3,14 @@
 // ("jarvis-scans", visible only to you).
 
 import {getHfKey} from './hfKey';
+import type {ObjectInfo} from './scanBrain';
 
 export interface ScanInfo {
   id: string;
   createdAt: number;
   service: string;
+  /** What Jarvis thinks the object is, and its estimated size. */
+  object?: ObjectInfo;
 }
 
 interface StoredScan extends ScanInfo {
@@ -66,7 +69,7 @@ function asRepo(name: string): `datasets/${string}` {
   return `datasets/${name.replace(/^datasets\//, '')}`;
 }
 
-async function uploadToCloud(scan: Required<StoredScan>): Promise<void> {
+async function uploadToCloud(scan: ScanInfo & {photo: Blob; model: Blob}): Promise<void> {
   const accessToken = getHfKey();
   if (!accessToken) return;
   const hub = await import('@huggingface/hub');
@@ -75,6 +78,7 @@ async function uploadToCloud(scan: Required<StoredScan>): Promise<void> {
     id: scan.id,
     createdAt: scan.createdAt,
     service: scan.service,
+    object: scan.object,
   };
   await hub.uploadFiles({
     repo,
@@ -126,11 +130,13 @@ export async function saveScan(
   photo: Blob,
   model: Blob,
   service: string,
+  object?: ObjectInfo,
 ): Promise<{info: ScanInfo; cloudNote: string}> {
   const info: ScanInfo = {
     id: `${Date.now().toString(36)}`,
     createdAt: Date.now(),
     service,
+    object,
   };
   await putLocal({...info, photo, model});
   let cloudNote = '';
@@ -165,11 +171,7 @@ export async function listScans(): Promise<{
       ? 'Your Hugging Face key was not accepted, so only scans on this device are shown.'
       : `Could not reach your cloud scans (${text}).`;
   }
-  const scans = mine.map(({id, createdAt, service}) => ({
-    id,
-    createdAt,
-    service,
-  }));
+  const scans = mine.map(({id, createdAt, service, object}) => ({id, createdAt, service, object}));
   return {scans: scans.sort((a, b) => b.createdAt - a.createdAt), cloudNote};
 }
 
@@ -182,4 +184,10 @@ export async function scanFile(id: string, file: 'photo' | 'model'): Promise<Blo
   const blob = await downloadFromCloud(id, file === 'model' ? 'model.glb' : 'photo.jpg');
   if (blob) await putLocal({...stored, [file]: blob});
   return blob;
+}
+
+/** Remembers what an older scan shows, once Jarvis has looked at it (this device only). */
+export async function rememberObject(id: string, object: ObjectInfo): Promise<void> {
+  const stored = await getLocal(id);
+  if (stored) await putLocal({...stored, object});
 }
