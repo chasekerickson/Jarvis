@@ -3,14 +3,10 @@
 // Fallback: the browser's free built-in voice, which sounds robotic on the glasses.
 
 import {getKey} from './brain';
+import {prepareBackupVoice, sayWithBackup, splitSentences} from './backupVoice';
 import {fetchNaturalVoice, LimitReached, saveLine, savedLine, type VoiceClip} from './voiceSources';
 
-export type VoiceStatus =
-  | 'checking'
-  | 'google'
-  | 'google-limit'
-  | 'built-in'
-  | 'none';
+export type VoiceStatus = 'checking' | 'google' | 'google-limit' | 'device' | 'built-in' | 'none';
 
 const VOICE_NAME_STORAGE = 'jarvis.voiceName';
 const DEFAULT_VOICE_NAME = 'Charon'; // a calm, lower-pitched Google voice; change with #voice=Name
@@ -119,10 +115,21 @@ export function playCue(kind: 'boot' | 'listen' | 'end'): void {
   if (!audioCtx || audioCtx.state !== 'running') return;
   const notes: [number, number, number][] =
     kind === 'boot'
-      ? [[220, 0, 0.5], [330, 0.15, 0.5], [440, 0.3, 0.6], [660, 0.45, 0.7]]
+      ? [
+          [220, 0, 0.5],
+          [330, 0.15, 0.5],
+          [440, 0.3, 0.6],
+          [660, 0.45, 0.7],
+        ]
       : kind === 'listen'
-        ? [[660, 0, 0.12], [990, 0.09, 0.16]]
-        : [[880, 0, 0.12], [587, 0.1, 0.2]];
+        ? [
+            [660, 0, 0.12],
+            [990, 0.09, 0.16],
+          ]
+        : [
+            [880, 0, 0.12],
+            [587, 0.1, 0.2],
+          ];
   const t0 = audioCtx.currentTime + 0.02;
   for (const [freq, at, len] of notes) {
     const osc = audioCtx.createOscillator();
@@ -255,6 +262,7 @@ export async function speak(text: string): Promise<void> {
   if (cache?.text === text && audioCtx) {
     return play(cache.buffer); // replay without using up the free allowance
   }
+  let limited = false;
   if (getKey()) {
     const controller = new AbortController();
     inflight = controller;
@@ -283,11 +291,32 @@ export async function speak(text: string): Promise<void> {
         : err instanceof Error
           ? err.message
           : String(err);
-      setStatus(err instanceof LimitReached ? 'google-limit' : builtInAvailable() ? 'built-in' : 'none');
+      limited = err instanceof LimitReached;
+      setStatus(limited ? 'google-limit' : builtInAvailable() ? 'built-in' : 'none');
     } finally {
       window.clearTimeout(timer);
     }
   }
+
+  // Backup: the free, unlimited on-device British voice (once it has been downloaded).
+  const backup = new AbortController();
+  inflight = backup;
+  // All sentences are queued at once; each plays as soon as it's ready while the next is made.
+  const pending = splitSentences(text).map((part, i) => sayWithBackup(part, backup.signal, i));
+  let spoke = false;
+  for (const next of pending) {
+    const clip = await next;
+    if (inflight !== backup) return; // stopped meanwhile
+    if (!clip || !audioCtx || audioCtx.state !== 'running') break;
+    setStatus('device');
+    spoke = true;
+    await play(clipToBuffer(audioCtx, clip));
+    if (inflight !== backup) return;
+  }
+  inflight = null;
+  if (spoke) return;
+  // Google's free voice ran out: fetch the backup voice in the background for next time.
+  if (limited) prepareBackupVoice();
   return speakBuiltIn(text);
 }
 

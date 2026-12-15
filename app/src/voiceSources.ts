@@ -26,7 +26,7 @@ export class LimitReached extends Error {}
 export interface VoiceClip {
   pcm: Int16Array; // 16-bit mono samples
   rate: number;
-  source: 'cloud' | 'tts' | 'live' | 'saved';
+  source: 'cloud' | 'tts' | 'live' | 'saved' | 'device';
 }
 
 // ---------- Which models this key can use ----------

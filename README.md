@@ -27,3 +27,10 @@ out loud, then listens again. Say "goodbye" or pinch **End chat** to stop; pinch
 **Interrupt** to cut him off. Spoken clips go to Gemini directly (no separate
 speech-to-text service). Code: `app/src/listen.ts` (microphone + pause detection),
 `app/src/useJarvis.ts` (conversation loop), `app/src/Hud.tsx` (animated core).
+
+## Free backup voice (v12)
+
+When Google's free natural voice runs out, Jarvis downloads (once, ~115 MB) and uses
+Kokoro, an open-source British voice that runs on the device: free and unlimited.
+Choose the voice with `#backupvoice=george` (or fable, lewis, daniel).
+Code: `app/src/backupVoice.ts`, `app/src/kokoroWorker.ts`.

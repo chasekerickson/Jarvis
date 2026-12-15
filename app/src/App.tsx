@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useReducer, useState} from 'react';
 import {App as WearablesApp, Button, ButtonRail, InputTextView, Page} from '@wearables-ui-toolkit/mrbd';
 import {microphoneFilled, microphoneSlashFilled} from '@wearables-ui-toolkit/icons';
 import {captureKeyFromAddress} from './brain';
@@ -6,9 +6,10 @@ import {voiceProblem, type VoiceStatus} from './voice';
 import {Hud, type HudMode} from './Hud';
 import {Caption} from './Caption';
 import {useJarvis} from './useJarvis';
+import {backupVoiceNote, watchBackupVoice} from './backupVoice';
 import {cloudProblem, cloudUsageSummary, hasCloudKey} from './cloudVoice';
 
-const APP_VERSION = 'v11';
+const APP_VERSION = 'v12';
 
 captureKeyFromAddress();
 
@@ -16,6 +17,7 @@ const HUD_VOICE: Record<VoiceStatus, string> = {
   checking: 'VOICE · CHECKING',
   google: 'VOICE · NATURAL',
   'google-limit': 'VOICE · BACKUP',
+  device: 'VOICE · ON-DEVICE',
   'built-in': 'VOICE · BACKUP',
   none: 'VOICE · OFFLINE',
 };
@@ -24,12 +26,16 @@ const VOICE_LABEL: Record<VoiceStatus, string> = {
   checking: 'Voice: checking',
   google: 'Voice: Google natural voice',
   'google-limit': 'Voice: built-in, Google voice limit reached',
+  device: 'Voice: free on-device British voice, Google voice limit reached',
   'built-in': 'Voice: built-in, Google voice unavailable',
   none: 'Voice: not available on this device',
 };
 
 export default function App() {
   const [booting, setBooting] = useState(true);
+  // Redraw when the backup voice's download progresses.
+  const [, refresh] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => watchBackupVoice(refresh), []);
   const {
     greeting,
     greet,
@@ -72,10 +78,25 @@ export default function App() {
 
   const primary =
     chat === 'off'
-      ? {title: 'Voice chat', icon: microphoneFilled, label: 'Start a voice conversation with Jarvis', onClick: () => void startChat()}
+      ? {
+          title: 'Voice chat',
+          icon: microphoneFilled,
+          label: 'Start a voice conversation with Jarvis',
+          onClick: () => void startChat(),
+        }
       : chat === 'speaking'
-        ? {title: 'Interrupt', icon: microphoneFilled, label: 'Stop Jarvis talking and listen again', onClick: interrupt}
-        : {title: 'End chat', icon: microphoneSlashFilled, label: 'End the voice conversation', onClick: () => endChat(true)};
+        ? {
+            title: 'Interrupt',
+            icon: microphoneFilled,
+            label: 'Stop Jarvis talking and listen again',
+            onClick: interrupt,
+          }
+        : {
+            title: 'End chat',
+            icon: microphoneSlashFilled,
+            label: 'End the voice conversation',
+            onClick: () => endChat(true),
+          };
 
   return (
     <WearablesApp>
@@ -103,13 +124,19 @@ export default function App() {
             latest={latest}
             dueReminders={dueReminders}
             voiceNote={
-              voice !== 'google' && voiceProblem
-                ? `Voice reason: ${voiceProblem}`
-                : hasCloudKey() && cloudProblem
-                  ? cloudProblem
-                  : ''
+              backupVoiceNote()
+                ? backupVoiceNote()
+                : voice !== 'google' && voiceProblem
+                  ? `Voice reason: ${voiceProblem}`
+                  : hasCloudKey() && cloudProblem
+                    ? cloudProblem
+                    : ''
             }
-            cloudUsage={hasCloudKey() && !cloudProblem ? `Cloud voice: ${cloudUsageSummary()} free characters used this month` : ''}
+            cloudUsage={
+              hasCloudKey() && !cloudProblem
+                ? `Cloud voice: ${cloudUsageSummary()} free characters used this month`
+                : ''
+            }
           />
 
           <div className="action-dock">
