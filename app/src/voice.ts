@@ -230,19 +230,84 @@ async function fetchGoogleVoice(text: string, signal: AbortSignal): Promise<Audi
   throw new Error(problems.join('; ') || 'no voice model found for this key');
 }
 
+// ---------- Live voice shape (for the HUD) ----------
+// While the Google voice plays, its sound is measured many times a second so the
+// HUD can move with Jarvis's actual speech. The built-in backup voice can't be measured.
+
+/** Loudness 0..1 and 30 frequency bands 0..1 (low to high pitch), or null when not measurable. */
+export type VoiceShape = {level: number; bands: number[]} | null;
+const shapeListeners = new Set<(shape: VoiceShape) => void>();
+export function watchVoiceShape(onShape: (shape: VoiceShape) => void): () => void {
+  shapeListeners.add(onShape);
+  return () => shapeListeners.delete(onShape);
+}
+const BANDS = 30;
+let analyser: AnalyserNode | null = null;
+let shapeFrame = 0;
+
+function measureVoice() {
+  if (!analyser) return;
+  const freq = new Uint8Array(analyser.frequencyBinCount);
+  const wave = new Uint8Array(analyser.fftSize);
+  // Speech lives between about 80 Hz and 4 kHz: split that range on a musical (log) scale,
+  // so the low voice notes get as many bars as the high consonants.
+  const binHz = analyser.context.sampleRate / 2 / analyser.frequencyBinCount;
+  const edges = Array.from({length: BANDS + 1}, (_, b) =>
+    Math.min(freq.length - 1, Math.max(1, Math.round((80 * Math.pow(4000 / 80, b / BANDS)) / binHz))),
+  );
+  const tick = () => {
+    if (!analyser) return;
+    analyser.getByteFrequencyData(freq);
+    analyser.getByteTimeDomainData(wave);
+    let sum = 0;
+    for (let i = 0; i < wave.length; i++) {
+      const v = (wave[i] - 128) / 128;
+      sum += v * v;
+    }
+    const level = Math.min(1, Math.sqrt(Math.sqrt(sum / wave.length)) * 1.6);
+    const bands: number[] = [];
+    for (let b = 0; b < BANDS; b++) {
+      let peak = 0;
+      for (let i = edges[b]; i <= Math.max(edges[b], edges[b + 1] - 1); i++) peak = Math.max(peak, freq[i]);
+      // Higher pitches are naturally quieter: give them a gentle boost so the whole ring moves.
+      const boosted = peak * (1 + (b / BANDS) * 0.6);
+      bands.push(Math.min(1, Math.max(0, (boosted - 80) / 160)));
+    }
+    shapeListeners.forEach(l => l({level, bands}));
+    shapeFrame = requestAnimationFrame(tick);
+  };
+  shapeFrame = requestAnimationFrame(tick);
+}
+
+function stopMeasuring() {
+  cancelAnimationFrame(shapeFrame);
+  if (analyser) shapeListeners.forEach(l => l(null));
+  analyser = null;
+}
+
 function play(buffer: AudioBuffer): Promise<void> {
   if (!audioCtx) return Promise.resolve();
   playing?.stop();
+  stopMeasuring();
   const done = waitForSpeechEnd();
   const src = audioCtx.createBufferSource();
   src.buffer = buffer;
-  src.connect(audioCtx.destination);
+  const meter = audioCtx.createAnalyser();
+  meter.fftSize = 1024;
+  meter.smoothingTimeConstant = 0.6;
+  src.connect(meter);
+  meter.connect(audioCtx.destination);
   src.onended = () => {
-    if (playing === src) endSpeech();
+    if (playing === src) {
+      stopMeasuring();
+      endSpeech();
+    }
   };
   src.start();
   setSpeaking(true);
   playing = src;
+  analyser = meter;
+  measureVoice();
   return done;
 }
 
@@ -299,6 +364,7 @@ export function stopSpeaking(): void {
     /* already stopped */
   }
   playing = null;
+  stopMeasuring();
   if (builtInAvailable()) window.speechSynthesis.cancel();
   endSpeech();
 }

@@ -4,9 +4,19 @@
 import {useEffect, useRef, useState} from 'react';
 import {ask, hasKey, JarvisError, type Answer, type Question, type Turn} from './brain';
 import {loadMemory, takeDueReminders, watchMemory, type MemoryItem} from './memory';
-import {getAudioContext, playCue, primeAudio, speak, stopSpeaking, watchSpeaking, watchVoice, type VoiceStatus} from './voice';
+import {
+  getAudioContext,
+  playCue,
+  primeAudio,
+  speak,
+  stopSpeaking,
+  watchSpeaking,
+  watchVoice,
+  watchVoiceShape,
+  type VoiceStatus,
+} from './voice';
 import {MicError, startListening, type Listener} from './listen';
-import {setHudLevel} from './Hud';
+import {setHudLevel, setHudVoice} from './Hud';
 
 /** How often Jarvis checks whether a reminder has come due while the app is open. */
 const REMINDER_CHECK_MS = 30000;
@@ -49,6 +59,8 @@ export function useJarvis() {
 
   useEffect(() => watchVoice(setVoice), []);
   useEffect(() => watchSpeaking(setTalking), []);
+  // The HUD follows the shape of Jarvis's actual voice while he speaks.
+  useEffect(() => watchVoiceShape(setHudVoice), []);
   useEffect(() => watchMemory(() => setMemoryCount(loadMemory().length)), []);
 
   // Start-up sound, if the glasses allow sound before the first pinch.

@@ -106,6 +106,24 @@ export function setHudLevel(level: number): void {
   hudElement?.style.setProperty('--lvl', level.toFixed(2));
 }
 
+/** Jarvis's own voice: sets each ripple bar from the live sound (null = back to normal). */
+export function setHudVoice(shape: {level: number; bands: number[]} | null): void {
+  if (!hudElement) return;
+  // Set on the drawing itself (not its frame), so screen updates never wipe it mid-sentence.
+  hudElement.classList.toggle('hud--live', Boolean(shape));
+  hudElement.style.setProperty('--lvl', (shape?.level ?? 0).toFixed(2));
+  if (!shape) return;
+  const bars = hudElement.querySelectorAll<SVGPathElement>('.hud-bar');
+  const n = shape.bands.length;
+  bars.forEach((bar, i) => {
+    // Mirror the bands so low notes sit at the top and bottom, high notes at the sides.
+    const half = bars.length / 2;
+    const pos = i < half ? i : bars.length - 1 - i;
+    const band = shape.bands[Math.min(n - 1, Math.floor((pos / half) * n))] ?? 0;
+    bar.style.setProperty('--b', band.toFixed(2));
+  });
+}
+
 const cssVars = (vars: Record<string, string | number>): CSSProperties => {
   const style: Record<string, string | number> = {...vars};
   return style;

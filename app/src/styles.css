@@ -195,6 +195,20 @@ body {
   animation-delay: calc(var(--delay) * var(--t) / 4);
 }
 
+/* Speaking with the natural voice: follow his actual speech instead of the preset dance. */
+.hud--live .hud-bar,
+.hud--speaking .hud--live .hud-bar {
+  animation: none;
+  transform: scaleY(calc(0.15 + var(--b, 0) * 0.85));
+  transition: transform calc(var(--t) / 25) linear;
+}
+.hud--live .hud-core,
+.hud--speaking .hud--live .hud-core {
+  animation: none;
+  transform: scale(calc(0.92 + var(--lvl) * 0.4));
+  transition: transform calc(var(--t) / 25) linear;
+}
+
 /* Waiting for the key: everything dims. */
 .hud--offline {
   opacity: var(--uit-disabled-opacity);
