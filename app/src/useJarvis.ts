@@ -15,6 +15,7 @@ import {
   watchVoiceShape,
   type VoiceStatus,
 } from './voice';
+import {pickGreeting} from './greetings';
 import {MicError, startListening, type Listener} from './listen';
 import {setHudLevel, setHudVoice} from './Hud';
 
@@ -41,6 +42,9 @@ export function useJarvis() {
   const [memoryCount, setMemoryCount] = useState(() => loadMemory().length);
   const [dueReminders, setDueReminders] = useState<MemoryItem[]>([]);
   const [chat, setChatView] = useState<ChatState>('off');
+  const [greeting, setGreeting] = useState<string | null>(null);
+  // True when the glasses blocked sound at start-up, so the greeting is said at the first pinch.
+  const greetingUnsaid = useRef(false);
   const [keyReady] = useState(hasKey);
 
   // Values the voice-chat loop reads while it waits on the microphone and Google.
@@ -151,6 +155,7 @@ export function useJarvis() {
     const q = text.trim();
     if (!q || busy) return;
     primeAudio();
+    greetingUnsaid.current = false;
     endChat(false);
     setQuestion('');
     setError(null);
@@ -169,6 +174,15 @@ export function useJarvis() {
   }
 
   // ---------- Voice chat: listen, answer out loud, listen again ----------
+
+  /** Called once the start-up animation finishes: show and (if sound is allowed yet) say hello. */
+  function greet() {
+    if (!keyReady) return;
+    const line = pickGreeting(new Date(), dueReminders.length);
+    setGreeting(line);
+    if (getAudioContext()?.state === 'running') void speak(line);
+    else greetingUnsaid.current = true;
+  }
 
   async function startChat() {
     primeAudio();
@@ -204,6 +218,14 @@ export function useJarvis() {
       return;
     }
     listener.current = mic;
+    if (greetingUnsaid.current && greeting) {
+      // First pinch after opening: say hello, then start listening.
+      greetingUnsaid.current = false;
+      mic.pause();
+      setChat('speaking');
+      await speak(greeting);
+      if (chatNow() !== 'speaking') return;
+    }
     listenAgain();
   }
 
@@ -261,6 +283,8 @@ export function useJarvis() {
   }
 
   return {
+    greeting,
+    greet,
     question,
     setQuestion,
     busy,

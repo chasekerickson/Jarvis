@@ -7,7 +7,7 @@ import {Hud, type HudMode} from './Hud';
 import {Caption} from './Caption';
 import {useJarvis} from './useJarvis';
 
-const APP_VERSION = 'v9';
+const APP_VERSION = 'v10';
 
 captureKeyFromAddress();
 
@@ -30,6 +30,8 @@ const VOICE_LABEL: Record<VoiceStatus, string> = {
 export default function App() {
   const [booting, setBooting] = useState(true);
   const {
+    greeting,
+    greet,
     question,
     setQuestion,
     busy,
@@ -83,11 +85,15 @@ export default function App() {
             leftLabel={dueReminders.length ? `REMINDER · ${dueReminders.length}` : `MEMORY · ${memoryCount}`}
             rightLabel={`${HUD_VOICE[voice]} · ${APP_VERSION.toUpperCase()}`}
             description={`Jarvis is ${hudMode}. ${VOICE_LABEL[voice]}.`}
-            onBootDone={() => setBooting(false)}
+            onBootDone={() => {
+              setBooting(false);
+              greet();
+            }}
           />
 
           <Caption
             booting={booting}
+            greeting={greeting}
             keyReady={keyReady}
             chat={chat}
             busy={busy}
