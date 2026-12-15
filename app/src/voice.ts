@@ -21,6 +21,20 @@ const STYLE =
   'like a composed and quietly witty butler. Read only the words after the colon: ';
 
 let status: VoiceStatus = 'checking';
+
+// Lets the HUD know when Jarvis is talking.
+let speaking = false;
+const speakingListeners = new Set<(on: boolean) => void>();
+function setSpeaking(on: boolean) {
+  if (speaking === on) return;
+  speaking = on;
+  speakingListeners.forEach(l => l(on));
+}
+export function watchSpeaking(onChange: (on: boolean) => void): () => void {
+  speakingListeners.add(onChange);
+  onChange(speaking);
+  return () => speakingListeners.delete(onChange);
+}
 /** Plain-language reason the Google voice last failed, shown on screen to help fix it. */
 export let voiceProblem = '';
 const listeners = new Set<(s: VoiceStatus) => void>();
@@ -62,6 +76,9 @@ function speakBuiltIn(text: string) {
   u.lang = v?.lang ?? 'en-GB';
   u.rate = 0.95;
   u.pitch = 0.9;
+  u.onstart = () => setSpeaking(true);
+  u.onend = () => setSpeaking(false);
+  u.onerror = () => setSpeaking(false);
   window.speechSynthesis.speak(u);
 }
 
@@ -172,7 +189,11 @@ function play(buffer: AudioBuffer) {
   const src = audioCtx.createBufferSource();
   src.buffer = buffer;
   src.connect(audioCtx.destination);
+  src.onended = () => {
+    if (playing === src) setSpeaking(false);
+  };
   src.start();
+  setSpeaking(true);
   playing = src;
 }
 
@@ -230,5 +251,6 @@ export function stopSpeaking(): void {
     /* already stopped */
   }
   playing = null;
+  setSpeaking(false);
   if (builtInAvailable()) window.speechSynthesis.cancel();
 }

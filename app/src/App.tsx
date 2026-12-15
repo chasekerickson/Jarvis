@@ -11,11 +11,20 @@ import {
   TextView,
 } from '@wearables-ui-toolkit/mrbd';
 import {ask, captureKeyFromAddress, hasKey, JarvisError, type Turn} from './brain';
-import {primeAudio, speak, stopSpeaking, voiceProblem, watchVoice, type VoiceStatus} from './voice';
+import {primeAudio, speak, stopSpeaking, voiceProblem, watchSpeaking, watchVoice, type VoiceStatus} from './voice';
+import {Hud, type HudMode} from './Hud';
 
-const APP_VERSION = 'v4';
+const APP_VERSION = 'v5';
 
 captureKeyFromAddress();
+
+const HUD_VOICE: Record<VoiceStatus, string> = {
+  checking: 'VOICE · CHECKING',
+  google: 'VOICE · NATURAL',
+  'google-limit': 'VOICE · BACKUP (LIMIT)',
+  'built-in': 'VOICE · BACKUP',
+  none: 'VOICE · OFFLINE',
+};
 
 const VOICE_LABEL: Record<VoiceStatus, string> = {
   checking: 'Voice: checking…',
@@ -31,10 +40,12 @@ export default function App() {
   const [thinking, setThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voice, setVoice] = useState<VoiceStatus>('checking');
+  const [talking, setTalking] = useState(false);
   const [keyReady] = useState(hasKey);
   const pending = useRef<AbortController | null>(null);
 
   useEffect(() => watchVoice(setVoice), []);
+  useEffect(() => watchSpeaking(setTalking), []);
 
   // Stop talking and cancel work when the app is hidden.
   useEffect(() => {
@@ -83,6 +94,8 @@ export default function App() {
     return last?.role === 'model' ? last.text : 'At your service, sir.';
   }
 
+  const hudMode: HudMode = !keyReady ? 'offline' : thinking ? 'thinking' : talking ? 'speaking' : 'standby';
+
   // Newest exchange first, so the latest answer is always at the top.
   const exchanges: {q: string; a: string}[] = [];
   for (let i = 0; i + 1 < turns.length; i += 2) exchanges.unshift({q: turns[i].text, a: turns[i + 1].text});
@@ -94,6 +107,11 @@ export default function App() {
           <ScrollView insetForHeader ariaLabel="Jarvis answers" tabIndex={0}>
             <Panel width="100%">
               <div className="content-inset" aria-live="polite">
+                <Hud
+                  mode={hudMode}
+                  voiceLabel={`${HUD_VOICE[voice]} · ${APP_VERSION.toUpperCase()}`}
+                  description={`Jarvis ${hudMode}. ${VOICE_LABEL[voice]}.`}
+                />
                 {!keyReady ? (
                   <>
                     <TextView as="p" textStyle={TextStyle.BODY2_EMPHASIZED}>
@@ -134,9 +152,6 @@ export default function App() {
                   </div>
                 ))}
 
-                <TextView as="p" textStyle={TextStyle.META2}>
-                  {`${APP_VERSION} · ${VOICE_LABEL[voice]}`}
-                </TextView>
                 {voice !== 'google' && voiceProblem ? (
                   <TextView as="p" textStyle={TextStyle.META2}>
                     {`Reason: ${voiceProblem}`}
