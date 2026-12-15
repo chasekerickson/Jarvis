@@ -13,16 +13,17 @@ import {Hud, type HudMode} from './Hud';
 import {Caption} from './Caption';
 import {useJarvis} from './useJarvis';
 import {backupVoiceNote, watchBackupVoice} from './backupVoice';
-import {cloudProblem, cloudUsageSummary, hasCloudKey} from './cloudVoice';
+import {georgeNote, prepareGeorge, watchGeorge} from './georgeVoice';
 
-const APP_VERSION = 'v19';
+const APP_VERSION = 'v20';
 
 captureKeyFromAddress();
+prepareGeorge(); // make or wake George's voice service now, so he is ready to speak
 
 const HUD_VOICE: Record<VoiceStatus, string> = {
   checking: 'VOICE · CHECKING',
-  google: 'VOICE · NATURAL',
-  'google-limit': 'VOICE · BACKUP',
+  george: 'VOICE · GEORGE',
+  'george-waiting': 'VOICE · BACKUP',
   device: 'VOICE · ON-DEVICE',
   'built-in': 'VOICE · BACKUP',
   none: 'VOICE · OFFLINE',
@@ -30,10 +31,10 @@ const HUD_VOICE: Record<VoiceStatus, string> = {
 
 const VOICE_LABEL: Record<VoiceStatus, string> = {
   checking: 'Voice: checking',
-  google: 'Voice: Google natural voice',
-  'google-limit': 'Voice: built-in, Google voice limit reached',
-  device: 'Voice: free on-device British voice, Google voice limit reached',
-  'built-in': 'Voice: built-in, Google voice unavailable',
+  george: 'Voice: George',
+  'george-waiting': 'Voice: built-in while George gets ready',
+  device: 'Voice: George, made on this device',
+  'built-in': 'Voice: built-in, George did not answer',
   none: 'Voice: not available on this device',
 };
 
@@ -57,6 +58,7 @@ export default function App() {
   // Redraw when the backup voice's download progresses.
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   useEffect(() => watchBackupVoice(refresh), []);
+  useEffect(() => watchGeorge(refresh), []);
   const {
     greeting,
     greet,
@@ -148,18 +150,9 @@ export default function App() {
               latest={latest}
               dueReminders={dueReminders}
               voiceNote={
-                backupVoiceNote()
-                  ? backupVoiceNote()
-                  : voice !== 'google' && voiceProblem
-                    ? `Voice reason: ${voiceProblem}`
-                    : hasCloudKey() && cloudProblem
-                      ? cloudProblem
-                      : ''
-              }
-              cloudUsage={
-                hasCloudKey() && !cloudProblem
-                  ? `Cloud voice: ${cloudUsageSummary()} free characters used this month`
-                  : ''
+                voice === 'george'
+                  ? ''
+                  : georgeNote() || backupVoiceNote() || (voiceProblem ? `Voice reason: ${voiceProblem}` : '')
               }
             />
 

@@ -1,5 +1,4 @@
 import {captureHfKey} from './scan/hfKey';
-import {captureCloudKey} from './cloudVoice';
 import {captureBackupVoiceChoice} from './backupVoice';
 import {addMemories, forgetMemories, memoryForPrompt, type MemoryKind} from './memory';
 
@@ -41,7 +40,9 @@ export function captureKeyFromAddress(): void {
   if (key) localStorage.setItem(KEY_STORAGE, key);
   if (model) localStorage.setItem(MODEL_STORAGE, model);
   if (voice) localStorage.setItem('jarvis.voiceName', voice);
-  const voiceKey = captureCloudKey(params);
+  // The old Google Cloud voice key is no longer used (George only): just tidy it away.
+  const voiceKey = params.has('voicekey');
+  localStorage.removeItem('jarvis.cloudVoiceKey');
   const backupChoice = captureBackupVoiceChoice(params);
   const hfKey = captureHfKey(params);
   if (key || model || voice || voiceKey || backupChoice || hfKey) {
@@ -65,6 +66,9 @@ function friendlyError(status: number, detail: string): JarvisError {
     return new JarvisError(
       "I'm afraid we've reached Google's free limit for the moment, sir. Do try again in a minute.",
     );
+  }
+  if (status === 503 || status === 500) {
+    return new JarvisError("Google's AI is very busy at the moment, sir. Do try again in a minute.");
   }
   if (status === 400 && /api key/i.test(detail)) {
     return new JarvisError('Google did not accept the key, sir. It may need re-entering.');
@@ -172,6 +176,8 @@ async function callGemini(body: object, signal?: AbortSignal, onlyModels?: strin
     last = {data: null, status: response.status, detail};
     // Model not found or not offered on this tier: try the next one.
     if (response.status === 404 || (response.status === 400 && /model/i.test(detail))) continue;
+    // Google busy (503 "overloaded") or a hiccup (500): try the next model.
+    if (response.status === 503 || response.status === 500) continue;
     return last;
   }
   return last;
@@ -270,7 +276,7 @@ export async function ask(
   );
 
   if (second.status !== 200) {
-    const why = second.status === 429 ? 'Google’s free search limit was reached' : `Google search refused (error ${second.status}) ${second.detail}`.trim();
+    const why = second.status === 429 ? 'Google’s free search limit was reached' : second.status === 503 ? 'Google is very busy right now; try again in a minute' : `Google search refused (error ${second.status}) ${second.detail}`.trim();
     return {
       text: "I'm afraid I can't search the web just now, sir, so I'd rather not guess.",
       sources: [],

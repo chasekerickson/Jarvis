@@ -4,7 +4,7 @@
 // voice covers. If this device turns out too slow to speak promptly, it is switched off
 // here and the built-in voice is used instead.
 
-import type {VoiceClip} from './voiceSources';
+import type {VoiceClip} from './voiceCache';
 
 export type BackupState = 'idle' | 'loading' | 'ready' | 'failed' | 'slow';
 

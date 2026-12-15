@@ -1,23 +1,18 @@
-// Jarvis's voice.
-// First choice: Google's natural AI voice (free; several sources in turn, see voiceSources.ts).
-// Fallback: the browser's free built-in voice, which sounds robotic on the glasses.
+// Jarvis's voice: George only.
+// First choice: George from Jarvis's own free copy of the Kokoro voice service (georgeVoice.ts).
+// If that is unavailable: George made on this device, when already downloaded (phones only).
+// Last resort: the browser's free built-in voice, which sounds robotic on the glasses.
 
-import {getKey} from './brain';
-import {onGlasses} from './device';
-import {prepareBackupVoice, sayWithBackup, splitSentences} from './backupVoice';
-import {fetchNaturalVoice, LimitReached, saveLine, savedLine, type VoiceClip} from './voiceSources';
+import {sayWithBackup, splitSentences} from './backupVoice';
+import {georgeReady, georgeSays, georgeState, prepareGeorge, watchGeorge} from './georgeVoice';
+import {saveLine, savedLine, type VoiceClip} from './voiceCache';
 
-export type VoiceStatus = 'checking' | 'google' | 'google-limit' | 'device' | 'built-in' | 'none';
+export type VoiceStatus = 'checking' | 'george' | 'george-waiting' | 'device' | 'built-in' | 'none';
 
-const VOICE_NAME_STORAGE = 'jarvis.voiceName';
-const DEFAULT_VOICE_NAME = 'Charon'; // a calm, lower-pitched Google voice; change with #voice=Name
-
-/** Give up on the natural voice after this long (it may try several free sources in turn). */
-const VOICE_TIMEOUT_MS = 25000;
-
-const STYLE =
-  'Read this aloud in a calm, warm, unhurried voice with a refined southern English accent, ' +
-  'like a composed and quietly witty butler. Read only the words after the colon: ';
+/** Give up on George for a sentence after this long (the built-in voice takes over). */
+const LINE_TIMEOUT_MS = 20000;
+/** Key for George's saved lines on this device. */
+const SAVED_AS = 'george';
 
 let status: VoiceStatus = 'checking';
 
@@ -49,7 +44,7 @@ export function watchSpeaking(onChange: (on: boolean) => void): () => void {
   onChange(speaking);
   return () => speakingListeners.delete(onChange);
 }
-/** Plain-language reason the Google voice last failed, shown on screen to help fix it. */
+/** Plain-language reason George last failed, shown on screen to help fix it. */
 export let voiceProblem = '';
 const listeners = new Set<(s: VoiceStatus) => void>();
 function setStatus(s: VoiceStatus) {
@@ -59,7 +54,7 @@ function setStatus(s: VoiceStatus) {
 
 export function watchVoice(onStatus: (s: VoiceStatus) => void): () => void {
   listeners.add(onStatus);
-  onStatus(status === 'checking' ? (getKey() ? 'google' : builtInAvailable() ? 'built-in' : 'none') : status);
+  onStatus(status === 'checking' ? (georgeState() === 'ready' ? 'george' : builtInAvailable() ? 'built-in' : 'none') : status);
   return () => listeners.delete(onStatus);
 }
 
@@ -98,12 +93,11 @@ function speakBuiltIn(text: string): Promise<void> {
   return done;
 }
 
-// ---------- Google AI voice ----------
+// ---------- Sound ----------
 
 let audioCtx: AudioContext | null = null;
 let playing: AudioBufferSourceNode | null = null;
 let inflight: AbortController | null = null;
-let cache: {text: string; buffer: AudioBuffer} | null = null;
 
 /** The shared sound channel (also used by the microphone for voice chat). */
 export function getAudioContext(): AudioContext | null {
@@ -164,18 +158,29 @@ function clipToBuffer(ctx: AudioContext, clip: VoiceClip): AudioBuffer {
   return buffer;
 }
 
-async function fetchGoogleVoice(text: string, signal: AbortSignal): Promise<AudioBuffer> {
-  if (!audioCtx) throw new Error('glasses would not open a sound channel');
-  const voiceName = localStorage.getItem(VOICE_NAME_STORAGE) || DEFAULT_VOICE_NAME;
-  const saved = await savedLine(voiceName, text);
-  if (saved) return clipToBuffer(audioCtx, saved); // said before: free
-  const clip = await fetchNaturalVoice(text, STYLE + text, voiceName, signal);
-  void saveLine(voiceName, text, clip);
-  return clipToBuffer(audioCtx, clip);
+/** One sentence in George's voice: from this device's saved lines, or freshly made. */
+async function georgeLine(text: string, ctx: AudioContext, signal: AbortSignal): Promise<VoiceClip | null> {
+  const saved = await savedLine(SAVED_AS, text);
+  if (saved) return saved; // said before: instant
+  const timer = new AbortController();
+  const stop = () => timer.abort();
+  signal.addEventListener('abort', stop, {once: true});
+  const clock = window.setTimeout(stop, LINE_TIMEOUT_MS);
+  try {
+    const clip = await georgeSays(text, ctx, timer.signal);
+    void saveLine(SAVED_AS, text, clip);
+    return clip;
+  } catch (err) {
+    if (!signal.aborted) voiceProblem = timer.signal.aborted ? 'George took too long to answer' : String(err);
+    return null;
+  } finally {
+    window.clearTimeout(clock);
+    signal.removeEventListener('abort', stop);
+  }
 }
 
 // ---------- Live voice shape (for the HUD) ----------
-// While the Google voice plays, its sound is measured many times a second so the
+// While George speaks, his sound is measured many times a second so the
 // HUD can move with Jarvis's actual speech. The built-in backup voice can't be measured.
 
 /** Loudness 0..1 and 30 frequency bands 0..1 (low to high pitch), or null when not measurable. */
@@ -257,69 +262,67 @@ function play(buffer: AudioBuffer): Promise<void> {
 
 // ---------- Public ----------
 
+/** Plays the clips in order as each becomes ready. Returns the index of the first one that failed (or -1). */
+async function playInTurn(pending: Promise<VoiceClip | null>[], job: AbortController, as: VoiceStatus): Promise<number> {
+  for (let i = 0; i < pending.length; i++) {
+    const clip = await pending[i];
+    if (inflight !== job) return -1; // stopped meanwhile
+    if (!clip || !audioCtx) return i;
+    if (audioCtx.state !== 'running') {
+      try {
+        await audioCtx.resume();
+      } catch {
+        /* checked below */
+      }
+    }
+    if (audioCtx.state !== 'running') {
+      voiceProblem = `glasses kept the sound channel ${audioCtx.state}`;
+      return i;
+    }
+    setStatus(as);
+    await play(clipToBuffer(audioCtx, clip));
+    if (inflight !== job) return -1;
+  }
+  return -1;
+}
+
 /** Says the text and resolves once Jarvis has finished speaking (or was stopped). */
 export async function speak(text: string): Promise<void> {
   stopSpeaking();
-  if (cache?.text === text && audioCtx) {
-    return play(cache.buffer); // replay without using up the free allowance
-  }
-  let limited = false;
-  if (getKey()) {
-    const controller = new AbortController();
-    inflight = controller;
-    const timer = window.setTimeout(() => controller.abort(), VOICE_TIMEOUT_MS);
-    try {
-      const buffer = await fetchGoogleVoice(text, controller.signal);
-      if (inflight !== controller) return; // a newer request (or stop) replaced this one
-      if (audioCtx && audioCtx.state !== 'running') {
-        try {
-          await audioCtx.resume();
-        } catch {
-          /* checked below */
-        }
-      }
-      if (!audioCtx || audioCtx.state !== 'running') {
-        throw new Error(`glasses kept the sound channel ${audioCtx?.state ?? 'closed'}`);
-      }
-      cache = {text, buffer};
+  let parts = splitSentences(text);
+  const job = new AbortController();
+  inflight = job;
+
+  // George, sentence by sentence: each plays as soon as it's ready while the next is made.
+  const ctx = audioCtx;
+  // Right after start-up George's status is still being checked: give it a moment.
+  const ready = await georgeReady(5000);
+  if (inflight !== job) return;
+  if (ctx && ready) {
+    const pending = parts.map(part => georgeLine(part, ctx, job.signal));
+    const failedAt = await playInTurn(pending, job, 'george');
+    if (inflight !== job) return;
+    if (failedAt < 0) {
       voiceProblem = '';
-      setStatus('google');
-      return play(buffer);
-    } catch (err) {
-      if (inflight !== controller) return;
-      voiceProblem = controller.signal.aborted
-        ? 'Google took too long to answer'
-        : err instanceof Error
-          ? err.message
-          : String(err);
-      limited = err instanceof LimitReached;
-      setStatus(limited ? 'google-limit' : builtInAvailable() ? 'built-in' : 'none');
-    } finally {
-      window.clearTimeout(timer);
+      inflight = null;
+      return;
     }
+    parts = parts.slice(failedAt);
+  } else {
+    prepareGeorge();
   }
 
-  // Backup: the free, unlimited on-device British voice (once it has been downloaded).
-  const backup = new AbortController();
-  inflight = backup;
-  // All sentences are queued at once; each plays as soon as it's ready while the next is made.
-  const pending = splitSentences(text).map((part, i) => sayWithBackup(part, backup.signal, i));
-  let spoke = false;
-  for (const next of pending) {
-    const clip = await next;
-    if (inflight !== backup) return; // stopped meanwhile
-    if (!clip || !audioCtx || audioCtx.state !== 'running') break;
-    setStatus('device');
-    spoke = true;
-    await play(clipToBuffer(audioCtx, clip));
-    if (inflight !== backup) return;
-  }
+  // George made on this device (only once downloaded; never on the glasses).
+  const failedAt = await playInTurn(
+    parts.map((part, i) => sayWithBackup(part, job.signal, i)),
+    job,
+    'device',
+  );
+  if (inflight !== job) return;
   inflight = null;
-  if (spoke) return;
-  // Google's free voice ran out: fetch the backup voice in the background for next time.
-  // The on-device voice is a 115 MB download and heavy to run: fine on a phone, too much for the glasses.
-  if (limited && !onGlasses) prepareBackupVoice();
-  return speakBuiltIn(text);
+  if (failedAt < 0) return;
+  setStatus(georgeState() === 'ready' ? 'built-in' : 'george-waiting');
+  return speakBuiltIn(parts.slice(failedAt).join(' '));
 }
 
 export function stopSpeaking(): void {
@@ -335,3 +338,8 @@ export function stopSpeaking(): void {
   if (builtInAvailable()) window.speechSynthesis.cancel();
   endSpeech();
 }
+
+// Show when George is ready. (App.tsx starts getting him ready once the keys are read.)
+watchGeorge(() => {
+  if (georgeState() === 'ready' && status !== 'george') setStatus('george');
+});

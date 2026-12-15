@@ -148,3 +148,23 @@ export async function hologramCommand(
     },
   );
 }
+
+export type AimAction = 'scan' | 'back' | 'none';
+
+/** While lining up a scan: did the user just say to take it (or to cancel)? */
+export async function aimCommand(wav: string): Promise<AimAction> {
+  const r = await askJson<{action: string}>(
+    [
+      'The user is lining up their smart-glasses camera on something to scan into 3D. The audio clip is what they just said.',
+      'Set "action" to "scan" if they are telling Jarvis to take the scan now (for example "scan this", "scan it", "scan", "take it", "go ahead", "now").',
+      'Set it to "back" if they want to cancel or go back. Otherwise "none", including noise, silence or other people talking.',
+    ].join(' '),
+    [{inlineData: {mimeType: 'audio/wav', data: wav}}, {text: '(Spoken while aiming the camera.)'}],
+    {
+      type: 'OBJECT',
+      properties: {action: {type: 'STRING', enum: ['scan', 'back', 'none']}},
+      required: ['action'],
+    },
+  );
+  return r.action === 'scan' || r.action === 'back' ? r.action : 'none';
+}

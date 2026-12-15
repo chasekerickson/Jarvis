@@ -1,4 +1,5 @@
-// The scan screen: takes a photo, has it turned into a 3D model, and shows it as a
+// The scan screen: a live camera view to line up the shot ("scan this" or pinch Scan
+// takes it), then the photo is turned into a 3D model and shown as a
 // spinning blue hologram (or in full colour). Jarvis then says what the object is and
 // roughly how big, and listens for voice commands. Also lists your earlier scans.
 
@@ -26,35 +27,34 @@ import {
   microphoneFilled,
   microphoneSlashFilled,
 } from '@wearables-ui-toolkit/icons';
-import {CameraError, takePhoto} from './camera';
-import {cutOut} from './cutout';
-import {photoTo3d, ScanLimitReached} from './scan3d';
-import {listScans, rememberObject, saveScan, scanFile, type ScanInfo} from './scanStore';
+import {CameraError} from './camera';
+import {ScanLimitReached} from './scan3d';
+import {listScans, rememberObject, scanFile, type ScanInfo} from './scanStore';
 import {getHfKey} from './hfKey';
-import {identifyObject, type ObjectInfo} from './scanBrain';
+import type {ObjectInfo} from './scanBrain';
+import {buildScan, formatElapsed, identifyQuietly} from './buildScan';
+import {useAiming} from './useAiming';
 import {useHologramVoice} from './useHologramVoice';
 import {ScanList, type ListedScan} from './ScanList';
 import {useFloating} from './useFloating';
 import {useHandMode} from './useHandMode';
 import {ViewerCaption} from './ViewerCaption';
 import {primeAudio} from '../voice';
-import type {Hologram, HologramMode} from './hologram';
+import type {HologramMode} from './hologram';
+import {useHologramView} from './useHologramView';
 
-type Phase = 'shooting' | 'building' | 'viewer' | 'list' | 'problem';
+type Phase = 'aiming' | 'building' | 'viewer' | 'list' | 'problem';
 
-/** "0:42" */
-function formatElapsed(ms: number): string {
-  const sec = Math.floor(ms / 1000);
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-}
-
-/** Asks Jarvis what the object is, but never lets that hold up or break the scan. */
-function identifyQuietly(photo: Blob): Promise<ObjectInfo | undefined> {
-  return identifyObject(photo).catch(() => undefined);
+/** What to tell the user while lining up. */
+function aimLine(ready: boolean, ears: string): string {
+  if (!ready) return 'Opening the camera…';
+  if (ears === 'thinking') return 'One moment…';
+  if (ears === 'off') return 'Put the subject in the middle, then pinch Scan.'; // no microphone
+  return 'Put the subject in the middle. Say “scan this”, or pinch Scan.';
 }
 
 export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: () => void}) {
-  const [phase, setPhase] = useState<Phase>(start === 'new' ? 'shooting' : 'list');
+  const [phase, setPhase] = useState<Phase>(start === 'new' ? 'aiming' : 'list');
   const [status, setStatus] = useState('');
   // When the current scan started, to show a running timer so it's clear Jarvis is still working.
   const [startedAt, setStartedAt] = useState(0);
@@ -70,22 +70,22 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const [scans, setScans] = useState<ListedScan[] | null>(null);
   const [object, setObject] = useState<ObjectInfo | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
-  const holoRef = useRef<Hologram | null>(null);
   const run = useRef(0);
   // When the buttons change (e.g. the scan finishes), move the glasses' focus to the obvious next one.
   const toggleRef = useRef<ButtonHandle>(null);
   const newScanRef = useRef<ButtonHandle>(null);
   const backRef = useRef<ButtonHandle>(null);
   const micRef = useRef<ButtonHandle>(null);
+  const scanRef = useRef<ButtonHandle>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const next = phase === 'viewer' ? micRef : phase === 'problem' ? newScanRef : phase === 'list' ? null : backRef;
+    const next = {viewer: micRef, problem: newScanRef, list: null, aiming: scanRef, building: backRef}[phase];
     const frame = requestAnimationFrame(() => next?.current?.getElement()?.focus());
     return () => cancelAnimationFrame(frame);
   }, [phase]);
 
   useEffect(() => {
-    if (phase !== 'shooting' && phase !== 'building') return;
+    if (phase !== 'building') return;
     const timer = window.setInterval(() => tick((n) => n + 1), 1000);
     return () => window.clearInterval(timer);
   }, [phase]);
@@ -97,40 +97,36 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
   // ---------- Making a new scan ----------
 
-  async function newScan() {
+  /** Opens the live camera view; nothing is taken until "scan this" or a pinch on Scan. */
+  function newScan() {
     hand.stop(); // the camera is needed for the photo
+    ++run.current;
+    primeAudio();
+    setNote('');
+    setPhotoUrl(null);
+    if (!getHfKey()) {
+      setPhase('problem');
+      setStatus('Scanning needs your free Hugging Face key first. Add #hfkey=… to the Jarvis address.');
+      return;
+    }
+    setStatus('Opening the camera…');
+    setPhase('aiming');
+  }
+
+  async function shoot() {
     const id = ++run.current;
     const alive = () => run.current === id;
-    primeAudio();
-    setPhase('shooting');
-    setNote('');
-    setStartedAt(Date.now());
-    setStatus('Opening the camera…');
     try {
-      if (!getHfKey()) {
-        throw new Error('Scanning needs your free Hugging Face key first. Add #hfkey=… to the Jarvis address.');
-      }
-      const photo = await takePhoto();
+      const photo = await aim.capture();
       if (!alive()) return;
-      setStatus('Photo taken. Separating the subject from the background…');
-      setPhotoUrl(URL.createObjectURL(photo));
-      setCut(false);
+      setStartedAt(Date.now());
       setPhase('building');
-      // Meanwhile Jarvis works out what the object is and its size.
-      const identifying = identifyQuietly(photo);
-      const subject = await cutOut(photo);
-      if (!alive()) return;
-      if (subject) setPhotoUrl(URL.createObjectURL(subject.image));
-      setCut(subject?.kind === 'cut');
-      const {model, service} = await photoTo3d(subject?.image ?? photo, (s) => alive() && setStatus(s));
-      if (!alive()) return;
-      setStatus('Saving…');
-      const found = await identifying;
-      const {info, cloudNote} = await saveScan(photo, model, service, found);
-      if (!alive()) return;
-      setNote(cloudNote);
-      setObject(found ?? null);
-      setCurrent({info, model});
+      const screen = {status: setStatus, preview: (url: string, isCut: boolean) => (setPhotoUrl(url), setCut(isCut))};
+      const built = await buildScan(photo, screen, alive);
+      if (!built || !alive()) return;
+      setNote(built.cloudNote);
+      setObject(built.found ?? null);
+      setCurrent({info: built.info, model: built.model});
       setMode('wire');
       setPhase('viewer');
     } catch (err) {
@@ -143,6 +139,13 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       );
     }
   }
+
+  const aim = useAiming(phase === 'aiming', () => void shoot(), onClose);
+  useEffect(() => {
+    if (!aim.problem) return;
+    setPhase('problem');
+    setStatus(aim.problem.message);
+  }, [aim.problem]);
 
   // ---------- Earlier scans ----------
 
@@ -190,7 +193,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   }
 
   useEffect(() => {
-    if (start === 'new') void newScan();
+    if (start === 'new') newScan();
     else void showList();
     return () => void ++run.current;
     // Runs once when the screen opens.
@@ -199,30 +202,10 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
   // ---------- The hologram ----------
 
-  useEffect(() => {
-    const host = hostRef.current;
-    if (phase !== 'viewer' || !current || !host) return;
-    let holo: Hologram | null = null;
-    let cancelled = false;
-    void import('./hologram')
-      .then((m) => m.createHologram(host, current.model))
-      .then((h) => {
-        if (cancelled) return h.dispose();
-        holo = h;
-        holoRef.current = h;
-      })
-      .catch((err) => {
-        setPhase('problem');
-        setStatus(`Could not show the model: ${err instanceof Error ? err.message : err}`);
-      });
-    return () => {
-      cancelled = true;
-      holo?.dispose();
-      holoRef.current = null;
-    };
-  }, [phase, current]);
-
-  useEffect(() => holoRef.current?.setMode(mode), [mode]);
+  const holoRef = useHologramView(phase === 'viewer' && current ? current.model : null, hostRef, mode, (message) => {
+    setPhase('problem');
+    setStatus(message);
+  });
 
   // After a few quiet seconds, only the hologram is left, floating in view.
   const floating = useFloating(phase === 'viewer', {
@@ -244,7 +227,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
     actions: {
       setMode,
       save: saveFile,
-      newScan: () => void newScan(),
+      newScan,
       showScans: () => void showList(),
       handMode: (on) => {
         if (on !== hand.on) hand.toggle();
@@ -288,7 +271,12 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               aria-label={`3D model shown as ${mode === 'wire' ? 'a blue hologram' : 'full colour'}, spinning`}
             />
           ) : null}
-          {phase === 'viewer' ? (
+          {phase === 'aiming' ? (
+            <div className="scan-aim">
+              <video ref={aim.videoRef} muted playsInline aria-label="Live camera view for lining up the scan" />
+              <div className="scan-aim-mark" />
+            </div>
+          ) : phase === 'viewer' ? (
             <canvas ref={overlayRef} className="scan-hand" aria-hidden="true" />
           ) : photoUrl ? (
             <div className={cut ? 'scan-photo scan-photo--cut' : 'scan-photo'}>
@@ -307,9 +295,11 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               textStyle={TextStyle.BODY2}
               textColor={phase === 'problem' ? TextColor.PRIMARY : TextColor.SECONDARY}
             >
-              {(phase === 'shooting' || phase === 'building') && startedAt
-                ? `${status} ${formatElapsed(Date.now() - startedAt)}`
-                : status}
+              {phase === 'aiming'
+                ? aimLine(aim.ready, aim.ears)
+                : phase === 'building' && startedAt
+                  ? `${status} ${formatElapsed(Date.now() - startedAt)}`
+                  : status}
             </TextView>
           </div>
         ) : null}
@@ -367,12 +357,22 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
           {phase === 'viewer' ? (
             <Button title="Save" icon={arrowDownloadOutline} onClick={saveFile} aria-label="Save the 3D file (.glb)" />
           ) : null}
+          {phase === 'aiming' ? (
+            <Button
+              ref={scanRef}
+              title="Scan"
+              icon={cameraBadgeAIFilled}
+              showLoader={!aim.ready}
+              onClick={() => void shoot()}
+              aria-label="Take the scan now"
+            />
+          ) : null}
           {phase === 'list' || phase === 'problem' ? (
             <Button
               ref={newScanRef}
               title="New scan"
               icon={cameraBadgeAIFilled}
-              onClick={() => void newScan()}
+              onClick={newScan}
               aria-label="Take a new scan"
             />
           ) : null}
@@ -386,9 +386,8 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
           ) : null}
           <Button
             ref={backRef}
-            title={phase === 'building' || phase === 'shooting' ? 'Cancel' : 'Back'}
+            title={phase === 'building' ? 'Cancel' : 'Back'}
             icon={arrowLeftOutline}
-            showLoader={phase === 'shooting'}
             onClick={onClose}
             aria-label="Back to Jarvis"
           />

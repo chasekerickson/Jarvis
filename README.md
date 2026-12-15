@@ -28,16 +28,23 @@ out loud, then listens again. Say "goodbye" or pinch **End chat** to stop; pinch
 speech-to-text service). Code: `app/src/listen.ts` (microphone + pause detection),
 `app/src/useJarvis.ts` (conversation loop), `app/src/Hud.tsx` (animated core).
 
-## Free backup voice (v12)
+## George's voice (v20)
 
-When Google's free natural voice runs out, Jarvis downloads (once, ~115 MB) and uses
-Kokoro, an open-source British voice that runs on the device: free and unlimited.
-Choose the voice with `#backupvoice=george` (or fable, lewis, daniel).
-Code: `app/src/backupVoice.ts`, `app/src/kokoroWorker.ts`.
+Jarvis speaks only in **George**, the British voice from the free, open-source Kokoro model.
+Kokoro's official online service is closed to apps, but it is built so anyone can make a free
+copy. On first start Jarvis uses your Hugging Face key (it needs **Write** access) to make a copy
+in your account, `jarvis-george-voice`, on Hugging Face's free basic computer. That doesn't
+use the GPU, so it never touches your free scan time. Setting it up takes about 5–10 minutes,
+once. A free copy sleeps after two days without use; Jarvis wakes it on start-up (about a
+minute). While George isn't available, the built-in voice fills in.
+Code: `app/src/georgeVoice.ts`, `app/src/voice.ts`. On a phone, the on-device Kokoro voice
+(`app/src/backupVoice.ts`, `#backupvoice=george`) can also stand in.
 
 ## Scan to 3D hologram (v13)
 
-Say **"Jarvis, scan this"** (or pinch **Scan**, the camera button). Jarvis takes a photo, sends it
+Pinch **Scan** (the camera button) or say **"Jarvis, scan this"**. A live camera view opens with a
+ring in the middle: line the subject up, then say **"scan this"** or pinch **Scan** (v20). Jarvis
+takes a photo, sends it
 to a free AI service on Hugging Face (TRELLIS, with two backups), and shows the result
 as a spinning **blue hologram**: outline only, no colours, with the AI's best guess for the back.
 
