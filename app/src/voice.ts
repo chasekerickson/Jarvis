@@ -1,8 +1,9 @@
 // Jarvis's voice.
-// First choice: Google's natural AI voice (Gemini text-to-speech, free tier, tighter limits).
+// First choice: Google's natural AI voice (free; several sources in turn, see voiceSources.ts).
 // Fallback: the browser's free built-in voice, which sounds robotic on the glasses.
 
 import {getKey} from './brain';
+import {fetchNaturalVoice, LimitReached, saveLine, savedLine, type VoiceClip} from './voiceSources';
 
 export type VoiceStatus =
   | 'checking'
@@ -11,10 +12,11 @@ export type VoiceStatus =
   | 'built-in'
   | 'none';
 
-const TTS_MODEL_STORAGE = 'jarvis.ttsModel';
 const VOICE_NAME_STORAGE = 'jarvis.voiceName';
 const DEFAULT_VOICE_NAME = 'Charon'; // a calm, lower-pitched Google voice; change with #voice=Name
-const API = 'https://generativelanguage.googleapis.com/v1beta';
+
+/** Give up on the natural voice after this long (it may try several free sources in turn). */
+const VOICE_TIMEOUT_MS = 25000;
 
 const STYLE =
   'Read this aloud in a calm, warm, unhurried voice with a refined southern English accent, ' +
@@ -147,87 +149,21 @@ export function primeAudio() {
   }
 }
 
-async function findTtsModel(key: string, signal: AbortSignal): Promise<string[]> {
-  const saved = localStorage.getItem(TTS_MODEL_STORAGE);
-  if (saved) return [saved];
-  try {
-    const res = await fetch(`${API}/models?pageSize=1000`, {headers: {'x-goog-api-key': key}, signal});
-    if (res.ok) {
-      const data = await res.json();
-      const names: string[] = (data?.models ?? [])
-        .map((m: {name?: string}) => (m.name ?? '').replace(/^models\//, ''))
-        .filter((n: string) => /tts/i.test(n));
-      const score = (n: string) =>
-        (/flash/i.test(n) ? 0 : 10) + (/lite/i.test(n) ? 2 : 0) + (/pro/i.test(n) ? 5 : 0) + (/preview/i.test(n) ? 1 : 0);
-      const ranked = names.sort((a, b) => score(a) - score(b) || b.localeCompare(a, undefined, {numeric: true}));
-      if (ranked.length) return ranked.slice(0, 3);
-    }
-  } catch (err) {
-    if (signal.aborted) throw err;
-  }
-  return ['gemini-2.5-flash-preview-tts'];
-}
-
-function pcmToBuffer(ctx: AudioContext, base64: string, sampleRate: number): AudioBuffer {
-  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-  const samples = new Int16Array(bytes.buffer, 0, Math.floor(bytes.byteLength / 2));
-  const buffer = ctx.createBuffer(1, samples.length, sampleRate);
+function clipToBuffer(ctx: AudioContext, clip: VoiceClip): AudioBuffer {
+  const buffer = ctx.createBuffer(1, Math.max(1, clip.pcm.length), clip.rate);
   const channel = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+  for (let i = 0; i < clip.pcm.length; i++) channel[i] = clip.pcm[i] / 32768;
   return buffer;
 }
 
-class LimitReached extends Error {}
-
 async function fetchGoogleVoice(text: string, signal: AbortSignal): Promise<AudioBuffer> {
-  const key = getKey();
-  if (!key) throw new Error('no key saved');
   if (!audioCtx) throw new Error('glasses would not open a sound channel');
-  const problems: string[] = [];
   const voiceName = localStorage.getItem(VOICE_NAME_STORAGE) || DEFAULT_VOICE_NAME;
-
-  for (const model of await findTtsModel(key, signal)) {
-    const res = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      signal,
-      headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-      body: JSON.stringify({
-        contents: [{parts: [{text: STYLE + text}]}],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName}}},
-        },
-      }),
-    });
-    if (res.status === 429) throw new LimitReached();
-    if (!res.ok) {
-      let msg = '';
-      try {
-        msg = (await res.json())?.error?.message ?? '';
-      } catch {
-        /* ignore */
-      }
-      problems.push(`${model} error ${res.status} ${msg}`.trim().slice(0, 120));
-      continue; // try the next model
-    }
-    const data = await res.json();
-    const part = (data?.candidates?.[0]?.content?.parts ?? []).find(
-      (p: {inlineData?: {data?: string}}) => p.inlineData?.data,
-    );
-    if (!part) {
-      problems.push(`${model} sent no audio`);
-      continue;
-    }
-    localStorage.setItem(TTS_MODEL_STORAGE, model);
-    const mime: string = part.inlineData.mimeType ?? '';
-    if (/wav|mpeg|mp3|ogg/i.test(mime)) {
-      const bytes = Uint8Array.from(atob(part.inlineData.data), c => c.charCodeAt(0));
-      return audioCtx.decodeAudioData(bytes.buffer);
-    }
-    const rate = Number(/rate=(\d+)/.exec(mime)?.[1] ?? 24000);
-    return pcmToBuffer(audioCtx, part.inlineData.data, rate);
-  }
-  throw new Error(problems.join('; ') || 'no voice model found for this key');
+  const saved = await savedLine(voiceName, text);
+  if (saved) return clipToBuffer(audioCtx, saved); // said before: free
+  const clip = await fetchNaturalVoice(text, STYLE + text, voiceName, signal);
+  void saveLine(voiceName, text, clip);
+  return clipToBuffer(audioCtx, clip);
 }
 
 // ---------- Live voice shape (for the HUD) ----------
@@ -322,7 +258,7 @@ export async function speak(text: string): Promise<void> {
   if (getKey()) {
     const controller = new AbortController();
     inflight = controller;
-    const timer = window.setTimeout(() => controller.abort(), 20000);
+    const timer = window.setTimeout(() => controller.abort(), VOICE_TIMEOUT_MS);
     try {
       const buffer = await fetchGoogleVoice(text, controller.signal);
       if (inflight !== controller) return; // a newer request (or stop) replaced this one

@@ -7,7 +7,7 @@ import {Hud, type HudMode} from './Hud';
 import {Caption} from './Caption';
 import {useJarvis} from './useJarvis';
 
-const APP_VERSION = 'v8';
+const APP_VERSION = 'v9';
 
 captureKeyFromAddress();
 
