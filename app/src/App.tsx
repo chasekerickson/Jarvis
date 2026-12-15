@@ -7,14 +7,23 @@ import {
   Page,
   Panel,
   ScrollView,
+  TextColor,
   TextStyle,
   TextView,
 } from '@wearables-ui-toolkit/mrbd';
-import {ask, captureKeyFromAddress, hasKey, JarvisError, type Turn} from './brain';
+import {ask, captureKeyFromAddress, hasKey, JarvisError, type Answer, type Turn} from './brain';
+import {loadMemory, takeDueReminders, watchMemory, type MemoryItem} from './memory';
 import {primeAudio, speak, stopSpeaking, voiceProblem, watchSpeaking, watchVoice, type VoiceStatus} from './voice';
 import {Hud, type HudMode} from './Hud';
 
-const APP_VERSION = 'v5';
+const APP_VERSION = 'v6';
+
+/** How often Jarvis checks whether a reminder has come due while the app is open. */
+const REMINDER_CHECK_MS = 30000;
+
+interface Exchange extends Answer {
+  question: string;
+}
 
 captureKeyFromAddress();
 
@@ -41,11 +50,39 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [voice, setVoice] = useState<VoiceStatus>('checking');
   const [talking, setTalking] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [answers, setAnswers] = useState<Exchange[]>([]);
+  const [memoryCount, setMemoryCount] = useState(() => loadMemory().length);
+  const [dueReminders, setDueReminders] = useState<MemoryItem[]>([]);
   const [keyReady] = useState(hasKey);
   const pending = useRef<AbortController | null>(null);
 
   useEffect(() => watchVoice(setVoice), []);
   useEffect(() => watchSpeaking(setTalking), []);
+  useEffect(() => watchMemory(() => setMemoryCount(loadMemory().length)), []);
+
+  // Show reminders that have come due (on opening, when the glasses wake, and while open).
+  useEffect(() => {
+    let intervalId = 0;
+    const check = () => {
+      const due = takeDueReminders();
+      if (due.length) setDueReminders(prev => [...due, ...prev]);
+    };
+    const start = () => {
+      check();
+      intervalId = window.setInterval(check, REMINDER_CHECK_MS);
+    };
+    const onVisibility = () => {
+      window.clearInterval(intervalId);
+      if (document.visibilityState === 'visible') start();
+    };
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
 
   // Stop talking and cancel work when the app is hidden.
   useEffect(() => {
@@ -70,35 +107,45 @@ export default function App() {
     setQuestion('');
     setError(null);
     setThinking(true);
+    setSearching(false);
+    setDueReminders([]);
     stopSpeaking();
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     try {
-      const answer = await ask(turns, q, controller.signal);
-      setTurns(prev => [...prev, {role: 'user', text: q}, {role: 'model', text: answer}]);
-      void speak(answer);
+      const answer = await ask(turns, q, controller.signal, () => setSearching(true));
+      setTurns(prev => [...prev, {role: 'user', text: q}, {role: 'model', text: answer.text}]);
+      setAnswers(prev => [{...answer, question: q}, ...prev]);
+      void speak(answer.text);
     } catch (err) {
       if (controller.signal.aborted) return;
       const message = err instanceof JarvisError ? err.message : 'Something went wrong, sir.';
       setError(message);
       void speak(message);
     } finally {
-      if (pending.current === controller) setThinking(false);
+      if (pending.current === controller) {
+        setThinking(false);
+        setSearching(false);
+      }
     }
   }
 
   function lastSpoken(): string {
     if (error) return error;
-    const last = turns[turns.length - 1];
-    return last?.role === 'model' ? last.text : 'At your service, sir.';
+    if (dueReminders.length) return `A reminder, sir: ${dueReminders.map(r => r.text).join('. ')}`;
+    return answers[0]?.text ?? 'At your service, sir.';
   }
 
-  const hudMode: HudMode = !keyReady ? 'offline' : thinking ? 'thinking' : talking ? 'speaking' : 'standby';
-
-  // Newest exchange first, so the latest answer is always at the top.
-  const exchanges: {q: string; a: string}[] = [];
-  for (let i = 0; i + 1 < turns.length; i += 2) exchanges.unshift({q: turns[i].text, a: turns[i + 1].text});
+  const hudMode: HudMode = !keyReady
+    ? 'offline'
+    : searching
+      ? 'searching'
+      : thinking
+        ? 'thinking'
+        : talking
+          ? 'speaking'
+          : 'standby';
 
   return (
     <WearablesApp>
@@ -110,6 +157,7 @@ export default function App() {
                 <Hud
                   mode={hudMode}
                   voiceLabel={`${HUD_VOICE[voice]} · ${APP_VERSION.toUpperCase()}`}
+                  memoryLabel={dueReminders.length ? `REMINDER · ${dueReminders.length}` : `MEMORY · ${memoryCount}`}
                   description={`Jarvis ${hudMode}. ${VOICE_LABEL[voice]}.`}
                 />
                 {!keyReady ? (
@@ -129,26 +177,47 @@ export default function App() {
                   </TextView>
                 ) : null}
 
+                {dueReminders.map(r => (
+                  <TextView as="p" key={r.id} textStyle={TextStyle.BODY2_EMPHASIZED}>
+                    {`Reminder: ${r.text}`}
+                  </TextView>
+                ))}
+
                 {thinking ? (
                   <TextView as="p" textStyle={TextStyle.BODY2}>
-                    One moment, sir…
+                    {searching ? 'Searching the web, sir…' : 'One moment, sir…'}
                   </TextView>
                 ) : null}
 
-                {keyReady && exchanges.length === 0 && !thinking && !error ? (
+                {keyReady && answers.length === 0 && dueReminders.length === 0 && !thinking && !error ? (
                   <TextView as="p" textStyle={TextStyle.BODY2_EMPHASIZED}>
                     Good day, sir. Pinch the box below and speak your question.
                   </TextView>
                 ) : null}
 
-                {exchanges.map((ex, i) => (
-                  <div className="exchange" key={exchanges.length - i}>
+                {answers.map((ex, i) => (
+                  <div className="exchange" key={answers.length - i}>
                     <TextView as="p" textStyle={TextStyle.META1}>
-                      {ex.q}
+                      {ex.question}
                     </TextView>
                     <TextView as="p" textStyle={i === 0 ? TextStyle.BODY2_EMPHASIZED : TextStyle.BODY2}>
-                      {ex.a}
+                      {ex.text}
                     </TextView>
+                    {ex.memoryNote ? (
+                      <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
+                        {ex.memoryNote}
+                      </TextView>
+                    ) : null}
+                    {ex.sources.length ? (
+                      <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
+                        {`Source: ${ex.sources.join(', ')}`}
+                      </TextView>
+                    ) : null}
+                    {ex.webProblem ? (
+                      <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
+                        {`Reason: ${ex.webProblem}`}
+                      </TextView>
+                    ) : null}
                   </div>
                 ))}
 

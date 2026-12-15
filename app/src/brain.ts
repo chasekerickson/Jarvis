@@ -1,3 +1,5 @@
+import {addMemories, forgetMemories, memoryForPrompt, type MemoryKind} from './memory';
+
 // Jarvis's "brain": talks to Google's Gemini API.
 // The API key is never stored in this code. It arrives once in the address
 // (after a # sign, which browsers never send over the internet) and is then
@@ -67,61 +69,181 @@ function friendlyError(status: number, detail: string): JarvisError {
   return new JarvisError(`Something went wrong reaching Google (error ${status}). ${detail}`.trim());
 }
 
-export async function ask(history: Turn[], question: string, signal?: AbortSignal): Promise<string> {
+export interface Answer {
+  text: string;
+  /** Websites the answer came from, when Jarvis searched the web. */
+  sources: string[];
+  /** Set when a web search was wanted but Google would not run it. */
+  webProblem?: string;
+  /** Short note about memory changes, e.g. "Saved: call Mum at 5". */
+  memoryNote?: string;
+}
+
+const MEMORY_RULES = [
+  'You also manage a small personal memory for the user (notes, reminders, facts), listed below with ids.',
+  'When the user asks you to remember, note, or save something, add it to "remember" and confirm briefly.',
+  'Use kind "reminder" when there is a time to be reminded; give "due" as a full ISO 8601 date-time with the local offset, worked out from the current time below. Otherwise leave "due" empty.',
+  'Use kind "fact" for lasting facts about the user or their world (names, preferences, gear), and "note" for anything else.',
+  'When the user asks you to forget or delete something, put the matching ids in "forget".',
+  'Answer questions about what you remember using only the memory list.',
+  'Set "needs_web" to true only when answering properly needs current or live information from the internet (news, weather, scores, prices, opening hours, recent events, facts you are unsure of). Then give a short Google-style "web_query" and keep "reply" to a brief holding line.',
+].join(' ');
+
+const RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    reply: {type: 'STRING'},
+    needs_web: {type: 'BOOLEAN'},
+    web_query: {type: 'STRING'},
+    remember: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          kind: {type: 'STRING', enum: ['note', 'reminder', 'fact']},
+          text: {type: 'STRING'},
+          due: {type: 'STRING'},
+        },
+        required: ['kind', 'text'],
+      },
+    },
+    forget: {type: 'ARRAY', items: {type: 'STRING'}},
+  },
+  required: ['reply', 'needs_web'],
+};
+
+const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+/** Sends one request, trying each Gemini model in turn until one is available. */
+async function callGemini(body: object, signal?: AbortSignal): Promise<{data: any; status: number; detail: string}> {
   const key = getKey();
   if (!key) throw new JarvisError('I have no key yet, sir. Please add it to the app address.');
-
   const saved = localStorage.getItem(MODEL_STORAGE);
   const models = saved ? [saved, ...DEFAULT_MODELS.filter(m => m !== saved)] : DEFAULT_MODELS;
 
-  const contents = [...history.slice(-8), {role: 'user' as const, text: question}].map(t => ({
-    role: t.role,
-    parts: [{text: t.text}],
-  }));
-
-  let lastError: JarvisError | null = null;
+  let last: {data: any; status: number; detail: string} = {data: null, status: 0, detail: ''};
   for (const model of models) {
     let response: Response;
     try {
-      response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          signal,
-          headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-          body: JSON.stringify({
-            systemInstruction: {parts: [{text: PERSONA}]},
-            contents,
-            generationConfig: {maxOutputTokens: 300, temperature: 0.7},
-          }),
-        },
-      );
+      response = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
+        method: 'POST',
+        signal,
+        headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
+        body: JSON.stringify(body),
+      });
     } catch (err) {
       if (signal?.aborted) throw err;
       throw new JarvisError("I can't reach the internet just now, sir.");
     }
-
     if (response.ok) {
-      const data = await response.json();
-      const text: string = (data?.candidates?.[0]?.content?.parts ?? [])
-        .map((p: {text?: string}) => p.text ?? '')
-        .join('')
-        .trim();
-      if (!text) throw new JarvisError('I had nothing to say to that, sir. Perhaps rephrase?');
       localStorage.setItem(MODEL_STORAGE, model); // remember the model that works
-      return text;
+      return {data: await response.json(), status: 200, detail: ''};
     }
-
     let detail = '';
     try {
       detail = (await response.json())?.error?.message ?? '';
     } catch {
       /* ignore */
     }
-    lastError = friendlyError(response.status, detail);
+    last = {data: null, status: response.status, detail};
     // Model not found or not offered on this tier: try the next one.
     if (response.status === 404 || (response.status === 400 && /model/i.test(detail))) continue;
-    throw lastError;
+    return last;
   }
-  throw lastError ?? new JarvisError('No Gemini model was available, sir.');
+  return last;
+}
+
+function textOf(data: any): string {
+  return (data?.candidates?.[0]?.content?.parts ?? [])
+    .filter((p: {thought?: boolean}) => !p.thought)
+    .map((p: {text?: string}) => p.text ?? '')
+    .join('')
+    .trim();
+}
+
+function nowLine(): string {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return `Current local date and time: ${new Date().toString()} (time zone ${tz}).`;
+}
+
+export async function ask(
+  history: Turn[],
+  question: string,
+  signal?: AbortSignal,
+  onSearching?: () => void,
+): Promise<Answer> {
+  const contents = [...history.slice(-8), {role: 'user' as const, text: question}].map(t => ({
+    role: t.role,
+    parts: [{text: t.text}],
+  }));
+
+  // Step 1: answer from Jarvis's own knowledge and memory, and decide if the web is needed.
+  const first = await callGemini(
+    {
+      systemInstruction: {
+        parts: [{text: `${PERSONA}\n\n${MEMORY_RULES}\n\n${nowLine()}\n\nMEMORY:\n${memoryForPrompt()}`}],
+      },
+      contents,
+      generationConfig: {
+        maxOutputTokens: 2048,
+        temperature: 0.7,
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+      },
+    },
+    signal,
+  );
+  if (first.status !== 200) throw friendlyError(first.status, first.detail);
+
+  let plan: {reply?: string; needs_web?: boolean; web_query?: string; remember?: {kind: MemoryKind; text: string; due?: string}[]; forget?: string[]};
+  try {
+    plan = JSON.parse(textOf(first.data));
+  } catch {
+    plan = {reply: textOf(first.data)};
+  }
+
+  // Apply memory changes.
+  const notes: string[] = [];
+  const added = addMemories(plan.remember ?? []);
+  if (added.length) notes.push(`Saved: ${added.map(a => a.text).join('; ')}`);
+  const removed = forgetMemories(plan.forget ?? []);
+  if (removed) notes.push(`Forgot ${removed} item${removed === 1 ? '' : 's'}`);
+  const memoryNote = notes.join(' · ') || undefined;
+
+  if (!plan.needs_web) {
+    const text = plan.reply?.trim();
+    if (!text) throw new JarvisError('I had nothing to say to that, sir. Perhaps rephrase?');
+    return {text, sources: [], memoryNote};
+  }
+
+  // Step 2: search the web with Google (grounding), then answer briefly.
+  onSearching?.();
+  const query = plan.web_query?.trim() || question;
+  const second = await callGemini(
+    {
+      systemInstruction: {
+        parts: [{text: `${PERSONA} Use Google Search to answer with current information. ${nowLine()}`}],
+      },
+      contents: [...contents.slice(0, -1), {role: 'user', parts: [{text: `${question}\n(Search for: ${query})`}]}],
+      tools: [{google_search: {}}],
+      generationConfig: {maxOutputTokens: 2048, temperature: 0.4},
+    },
+    signal,
+  );
+
+  if (second.status !== 200) {
+    const why = second.status === 429 ? 'Google’s free search limit was reached' : `Google search refused (error ${second.status}) ${second.detail}`.trim();
+    return {
+      text: "I'm afraid I can't search the web just now, sir, so I'd rather not guess.",
+      sources: [],
+      webProblem: why.slice(0, 160),
+      memoryNote,
+    };
+  }
+
+  const text = textOf(second.data);
+  const chunks: {web?: {title?: string; uri?: string}}[] = second.data?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const sources = [...new Set(chunks.map(c => c.web?.title?.trim()).filter((t): t is string => Boolean(t)))].slice(0, 3);
+  if (!text) throw new JarvisError('The search came back empty, sir. Perhaps rephrase?');
+  return {text, sources, memoryNote};
 }

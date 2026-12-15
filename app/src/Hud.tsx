@@ -11,11 +11,12 @@ if (typeof FontFace === 'function' && document.fonts) {
   face.load().then(f => document.fonts.add(f)).catch(() => {});
 }
 
-export type HudMode = 'standby' | 'thinking' | 'speaking' | 'offline';
+export type HudMode = 'standby' | 'thinking' | 'searching' | 'speaking' | 'offline';
 
 const MODE_LABEL: Record<HudMode, string> = {
   standby: 'STANDBY',
   thinking: 'PROCESSING',
+  searching: 'SEARCHING WEB',
   speaking: 'SPEAKING',
   offline: 'AWAITING KEY',
 };
@@ -73,12 +74,22 @@ function useClock(): string {
   return time;
 }
 
-export function Hud({mode, voiceLabel, description}: {mode: HudMode; voiceLabel: string; description: string}) {
+export function Hud({
+  mode,
+  voiceLabel,
+  memoryLabel,
+  description,
+}: {
+  mode: HudMode;
+  voiceLabel: string;
+  memoryLabel: string;
+  description: string;
+}) {
   const time = useClock();
 
   return (
     <div role="img" aria-label={description}>
-    <svg className={`hud hud--${mode}`} viewBox="0 0 520 140" aria-hidden="true" focusable="false">
+    <svg className={`hud hud--${mode === 'searching' ? 'thinking' : mode}`} viewBox="0 0 520 140" aria-hidden="true" focusable="false">
       {/* ---- circular readout ---- */}
       <g className="hud-ring">
         <circle cx={CX} cy={CY} r={64} className="hud-stroke" strokeWidth={1} strokeOpacity={0.5} fill="none" />
@@ -116,6 +127,9 @@ export function Hud({mode, voiceLabel, description}: {mode: HudMode; voiceLabel:
       <g className="hud-text" fontFamily="JarvisHUD, sans-serif">
         <text x={152} y={44} className="hud-title" fontSize={34} letterSpacing={9}>
           J.A.R.V.I.S
+        </text>
+        <text x={508} y={44} className="hud-label hud-dim" fontSize={18} letterSpacing={3} textAnchor="end">
+          {memoryLabel}
         </text>
         <line x1={152} y1={56} x2={508} y2={56} className="hud-stroke" strokeWidth={1} strokeOpacity={0.5} />
         <line x1={152} y1={56} x2={232} y2={56} className="hud-stroke" strokeWidth={3} />
