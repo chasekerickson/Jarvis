@@ -4,7 +4,7 @@
 //   open hand, held still for a moment          -> stop / restart the spin
 //   open hand, quick sweep left or right        -> turn it a quarter
 
-import type {HandPoints} from './handTracking';
+import type {HandPoints} from '../hand/handTracking';
 
 export interface GestureHandlers {
   onGrab(dx: number, dy: number): void;

@@ -1,7 +1,7 @@
 // Watches your hand through the glasses camera, on the device itself (Google's free
 // MediaPipe hand model: nothing is uploaded). Reports 21 points on the hand, about 15 times a second.
 
-import {openCamera} from './openCamera';
+import {openCamera} from '../scan/openCamera';
 import type {NormalizedLandmark} from '@mediapipe/tasks-vision';
 import wasmLoaderUrl from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url';
 import wasmBinaryUrl from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url';

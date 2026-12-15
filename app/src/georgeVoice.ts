@@ -125,7 +125,10 @@ export function prepareGeorge(): void {
     try {
       done = await checkCopy(key);
     } catch (err) {
-      note = `George: ${err instanceof Error ? err.message : err}`;
+      note =
+        err instanceof TypeError
+          ? 'George: could not reach Hugging Face just now. Jarvis will keep trying.'
+          : `George: ${err instanceof Error ? err.message : err}`;
     }
     if (done || Date.now() - started > GIVE_UP_AFTER_MS) {
       preparing = false;

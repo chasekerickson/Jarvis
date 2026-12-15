@@ -16,6 +16,12 @@ import {
   type VoiceStatus,
 } from './voice';
 import {pickGreeting} from './greetings';
+import {startHand, stopHand} from './hand/handControl';
+
+function setHandControl(on: boolean) {
+  if (on) startHand();
+  else stopHand();
+}
 import {MicError, startListening, type Listener} from './listen';
 import {setHudLevel, setHudVoice} from './Hud';
 
@@ -168,6 +174,7 @@ export function useJarvis(onScan: () => void) {
       const answer = await getAnswer(q);
       if (answer) void speak(answer.text);
       if (answer?.scan) onScanRef.current();
+      if (answer?.hand) setHandControl(answer.hand === 'on');
     } catch (err) {
       const message = err instanceof JarvisError ? err.message : 'Something went wrong, sir.';
       setError(message);
@@ -253,6 +260,7 @@ export function useJarvis(onScan: () => void) {
         listener.current?.resume();
         return;
       }
+      if (answer.hand) setHandControl(answer.hand === 'on');
       if (answer.scan) {
         endChat(false);
         void speak(answer.text);

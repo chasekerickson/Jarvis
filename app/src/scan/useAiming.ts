@@ -6,6 +6,7 @@ import {startListening, type Listener} from '../listen';
 import {playCue, speak, stopSpeaking} from '../voice';
 import {CameraError, openViewfinder, type Viewfinder} from './camera';
 import {aimCommand} from './scanBrain';
+import {borrowCamera} from '../hand/handControl';
 
 export type AimEars = 'speaking' | 'off' | 'listening' | 'hearing' | 'thinking';
 
@@ -25,6 +26,8 @@ export function useAiming(active: boolean, onScan: () => void, onBack: () => voi
     let alive = true;
     let opened: Viewfinder | null = null;
     setProblem(null);
+    // Hand control pauses while the camera is used for the photo.
+    const giveBack = borrowCamera();
     openViewfinder()
       .then((f) => {
         if (!alive) return f.stop();
@@ -38,6 +41,7 @@ export function useAiming(active: boolean, onScan: () => void, onBack: () => voi
       alive = false;
       opened?.stop();
       setFinder(null);
+      giveBack();
     };
   }, [active]);
 

@@ -93,6 +93,8 @@ export interface Answer {
   endChat?: boolean;
   /** The user asked Jarvis to scan what they are looking at. */
   scan?: boolean;
+  /** The user asked to turn hand control on or off. */
+  hand?: 'on' | 'off';
   /** The sound clip held no clear speech for Jarvis (noise, other people): say nothing. */
   ignored?: boolean;
 }
@@ -111,6 +113,7 @@ const MEMORY_RULES = [
   'If an audio clip has no clear speech meant for you (silence, noise, music, other people talking among themselves, or only a few unclear words), set "heard" and "reply" to empty strings and do nothing else.',
   'Set "end_chat" to true only when the user clearly ends the conversation (for example "goodbye", "that will be all", "stop listening"), and reply with a brief farewell.',
   'Set "scan" to true when the user asks you to scan something, or to make a 3D model or hologram of what they are looking at (for example "scan this", "Jarvis, scan that", "make a hologram of this"). Then reply with a brief line such as "Scanning now, sir." and set nothing else.',
+  'Set "hand_mode" to "on" or "off" when the user asks to turn hand control (hand tracking, hand mode, controlling Jarvis with their hand) on or off, with a brief reply such as "Hand control on, sir."; otherwise "none".',
   'Set "needs_web" to true only when answering properly needs current or live information from the internet (news, weather, scores, prices, opening hours, recent events, facts you are unsure of). Then give a short Google-style "web_query" and keep "reply" to a brief holding line.',
 ].join(' ');
 
@@ -121,6 +124,7 @@ const RESPONSE_SCHEMA = {
     reply: {type: 'STRING'},
     end_chat: {type: 'BOOLEAN'},
     scan: {type: 'BOOLEAN'},
+    hand_mode: {type: 'STRING', enum: ['on', 'off', 'none']},
     needs_web: {type: 'BOOLEAN'},
     web_query: {type: 'STRING'},
     remember: {
@@ -232,7 +236,7 @@ export async function ask(
   );
   if (first.status !== 200) throw friendlyError(first.status, first.detail);
 
-  let plan: {heard?: string; end_chat?: boolean; scan?: boolean; reply?: string; needs_web?: boolean; web_query?: string; remember?: {kind: MemoryKind; text: string; due?: string}[]; forget?: string[]};
+  let plan: {heard?: string; end_chat?: boolean; scan?: boolean; hand_mode?: string; reply?: string; needs_web?: boolean; web_query?: string; remember?: {kind: MemoryKind; text: string; due?: string}[]; forget?: string[]};
   try {
     plan = JSON.parse(textOf(first.data));
   } catch {
@@ -245,6 +249,10 @@ export async function ask(
   }
   const endChat = Boolean(plan.end_chat);
   if (plan.scan) return {text: plan.reply?.trim() || 'Scanning now, sir.', sources: [], heard, scan: true};
+  if (plan.hand_mode === 'on' || plan.hand_mode === 'off') {
+    const hand = plan.hand_mode;
+    return {text: plan.reply?.trim() || `Hand control ${hand}, sir.`, sources: [], heard, hand, endChat: Boolean(plan.end_chat)};
+  }
 
   // Apply memory changes.
   const notes: string[] = [];

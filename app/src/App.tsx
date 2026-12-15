@@ -5,7 +5,11 @@ import {
   bookmarkStackFilled,
   microphoneFilled,
   microphoneSlashFilled,
+  gestureIndexThumbTapRHFilled,
+  gestureIndexThumbTapRHOutline,
 } from '@wearables-ui-toolkit/icons';
+import {setHandCanvas, setShortcuts} from './hand/handControl';
+import {useHand} from './hand/useHand';
 import {ScanScreen} from './scan/ScanScreen';
 import {captureKeyFromAddress} from './brain';
 import {primeAudio, voiceProblem, type VoiceStatus} from './voice';
@@ -15,7 +19,7 @@ import {useJarvis} from './useJarvis';
 import {backupVoiceNote, watchBackupVoice} from './backupVoice';
 import {georgeNote, prepareGeorge, watchGeorge} from './georgeVoice';
 
-const APP_VERSION = 'v21';
+const APP_VERSION = 'v22';
 
 captureKeyFromAddress();
 prepareGeorge(); // make or wake George's voice service now, so he is ready to speak
@@ -42,9 +46,13 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   // Which screen: Jarvis himself, or the scanner (a new scan, or your earlier scans).
   const [scanView, setScanView] = useState<'new' | 'list' | null>(null);
+  // Counts openings, so asking for a new scan from the scan screen starts afresh.
+  const [scanRun, setScanRun] = useState(0);
   const openScan = (which: 'new' | 'list') => {
-    history.pushState({scan: which}, '');
+    if (history.state?.scan) history.replaceState({scan: which}, '');
+    else history.pushState({scan: which}, '');
     setScanView(which);
+    setScanRun((n) => n + 1);
   };
   const closeScan = () => {
     if (history.state?.scan) history.back();
@@ -79,6 +87,21 @@ export default function App() {
     interrupt,
     endChat,
   } = useJarvis(() => openScan('new'));
+
+  // Hand control shortcuts: two fingers up for Scan, three for your scans.
+  const hand = useHand();
+  useEffect(() =>
+    setShortcuts({
+      scan: () => {
+        endChat(false);
+        openScan('new');
+      },
+      scans: () => {
+        endChat(false);
+        openScan('list');
+      },
+    }),
+  );
 
   // ---------- Screen ----------
 
@@ -125,7 +148,7 @@ export default function App() {
     <WearablesApp>
       <Page showHeader={false} enableSystemBarInset={false}>
         {scanView ? (
-          <ScanScreen key={scanView} start={scanView} onClose={closeScan} />
+          <ScanScreen key={`${scanView}-${scanRun}`} start={scanView} onClose={closeScan} />
         ) : (
           <div className="stage">
             <Hud
@@ -185,6 +208,16 @@ export default function App() {
                   }}
                   aria-label="Show your saved 3D scans"
                 />
+                <Button
+                  title={hand.on ? 'Hand on' : 'Hand'}
+                  icon={hand.on ? gestureIndexThumbTapRHFilled : gestureIndexThumbTapRHOutline}
+                  showLoader={hand.state === 'starting'}
+                  onClick={() => {
+                    primeAudio();
+                    hand.toggle();
+                  }}
+                  aria-label={hand.on ? 'Stop hand control' : 'Control Jarvis with your hand (uses the camera)'}
+                />
               </ButtonRail>
               {!inChat ? (
                 <InputTextView
@@ -205,6 +238,7 @@ export default function App() {
           </div>
         )}
       </Page>
+      <canvas ref={setHandCanvas} className="hand-overlay" aria-hidden="true" />
     </WearablesApp>
   );
 }

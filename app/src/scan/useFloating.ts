@@ -7,6 +7,7 @@
 //   swipe up/down    -> move closer / further away
 //   a quick pinch    -> bring the controls back (it never presses a button by accident)
 
+import {HAND_ACTIVITY} from '../hand/handControl';
 import {useEffect, useRef, useState} from 'react';
 
 /** How long the controls stay after the last press. */
@@ -32,6 +33,9 @@ export interface FloatingHandlers {
 }
 
 const SWIPES: Record<string, Swipe> = {ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down'};
+
+/** Send this on the window to bring the floating controls back. */
+export const WAKE_CONTROLS = 'jarvis-wake-controls';
 
 export function useFloating(active: boolean, handlers: FloatingHandlers): boolean {
   const [floating, setFloating] = useState(false);
@@ -126,7 +130,14 @@ export function useFloating(active: boolean, handlers: FloatingHandlers): boolea
       if (isFloating || performance.now() - wokeAt < AFTER_WAKE_MS) swallow(event);
     };
 
+    // Hand control: pointing at the controls keeps them up; a quick pinch on empty space wakes them.
+    const onHandActivity = () => {
+      if (!isFloating) hideLater();
+    };
+
     const opts = {capture: true};
+    window.addEventListener(HAND_ACTIVITY, onHandActivity);
+    window.addEventListener(WAKE_CONTROLS, wake);
     window.addEventListener('keydown', onKey, opts);
     window.addEventListener('pointerdown', onDown, opts);
     window.addEventListener('pointermove', onMove, opts);
@@ -144,6 +155,8 @@ export function useFloating(active: boolean, handlers: FloatingHandlers): boolea
       window.removeEventListener('pointerup', onUp, opts);
       window.removeEventListener('pointercancel', onUp, opts);
       window.removeEventListener('click', onClick, opts);
+      window.removeEventListener(HAND_ACTIVITY, onHandActivity);
+      window.removeEventListener(WAKE_CONTROLS, wake);
     };
   }, [active]);
 

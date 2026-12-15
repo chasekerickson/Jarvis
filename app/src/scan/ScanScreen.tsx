@@ -37,7 +37,7 @@ import {useAiming} from './useAiming';
 import {useHologramVoice} from './useHologramVoice';
 import {ScanList, type ListedScan} from './ScanList';
 import {useFloating} from './useFloating';
-import {useHandMode} from './useHandMode';
+import {useHand, useHologramHands} from '../hand/useHand';
 import {ViewerCaption} from './ViewerCaption';
 import {primeAudio} from '../voice';
 import type {HologramMode} from './hologram';
@@ -77,7 +77,6 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const backRef = useRef<ButtonHandle>(null);
   const micRef = useRef<ButtonHandle>(null);
   const scanRef = useRef<ButtonHandle>(null);
-  const overlayRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const next = {viewer: micRef, problem: newScanRef, list: null, aiming: scanRef, building: backRef}[phase];
     const frame = requestAnimationFrame(() => next?.current?.getElement()?.focus());
@@ -99,7 +98,6 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
   /** Opens the live camera view; nothing is taken until "scan this" or a pinch on Scan. */
   function newScan() {
-    hand.stop(); // the camera is needed for the photo
     ++run.current;
     primeAudio();
     setNote('');
@@ -217,7 +215,8 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
     },
   });
 
-  const hand = useHandMode(phase === 'viewer', holoRef, overlayRef);
+  const hand = useHand();
+  useHologramHands(phase === 'viewer', holoRef);
 
   const voice = useHologramVoice({
     scanId: phase === 'viewer' && current ? current.info.id : null,
@@ -276,9 +275,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               <video ref={aim.videoRef} muted playsInline aria-label="Live camera view for lining up the scan" />
               <div className="scan-aim-mark" />
             </div>
-          ) : phase === 'viewer' ? (
-            <canvas ref={overlayRef} className="scan-hand" aria-hidden="true" />
-          ) : photoUrl ? (
+          ) : phase !== 'viewer' && photoUrl ? (
             <div className={cut ? 'scan-photo scan-photo--cut' : 'scan-photo'}>
               <img src={photoUrl} alt={cut ? 'The subject, cut out of the photo' : 'The photo being scanned'} />
               <div className="scan-line" />
@@ -351,7 +348,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               icon={hand.on ? gestureIndexThumbTapRHFilled : gestureIndexThumbTapRHOutline}
               showLoader={hand.state === 'starting'}
               onClick={hand.toggle}
-              aria-label={hand.on ? 'Stop hand tracking' : 'Control the hologram with your hand (uses the camera)'}
+              aria-label={hand.on ? 'Stop hand control' : 'Control Jarvis with your hand (uses the camera)'}
             />
           ) : null}
           {phase === 'viewer' ? (

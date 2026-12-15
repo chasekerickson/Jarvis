@@ -83,20 +83,21 @@ text and buttons fade away so only the hologram is left, floating in the air (bl
 the glasses). Any press, pinch or touch brings the controls back (that press does nothing else).
 Voice commands keep working while the controls are hidden.
 
-## Hand control (v16)
+## Hand control (v22)
 
-**Neural Band (in the floating view):** once the controls have faded away (drag gestures are switched on only then, so pinches select buttons normally everywhere else),
-- **pinch and drag**: grab the hologram, sideways to spin it, up/down to tilt it
-- **swipe left / right**: turn it
-- **swipe up / down**: zoom in / out
-- **quick pinch**: bring the controls back (it never presses a button by accident)
+Pinch **Hand** (home screen or hologram), or say "hand control on". The glasses camera
+watches your hand, on the glasses (nothing is uploaded), and a blue ring follows it:
 
-**Hand mode (camera, optional):** pinch the **hand button** on the hologram screen, or say "hand mode on".
-The glasses camera watches your hand (on the device; nothing is uploaded) and draws it as faint blue dots.
-- **pinch thumb and index, then move**: grab and turn the hologram
-- **while pinched, bring your hand closer / further**: zoom in / out
-- **open hand, held still**: stop or restart the spin
-- **open hand, quick sweep left or right**: turn it a quarter
+- **Point**: move your hand; the ring follows your index finger's base knuckle, and buttons
+  light up as it passes over them.
+- **Pinch** thumb and index: press the lit button.
+- **Hold up two fingers (a "V")** for a second: Scan. **Three fingers**: your scans.
+  A ring fills around the cursor while a shortcut charges.
+- **On the hologram**: pinch empty space and move to turn it, pinch and bring your hand
+  closer/further to zoom, hold an open hand still to stop/start the spin, sweep to turn.
+  A quick pinch on empty space brings the faded controls back.
 
-Hand mode uses the camera (its light stays on) and more battery. It switches itself off after two minutes
-without seeing a hand, and whenever you leave the hologram. The first start downloads about 20 MB, once.
+It pauses while the camera takes a scan photo, and switches off after two minutes without
+seeing a hand. Pinches only count when the fingers stay closed for two frames and the hand
+is fully in view, so flickers don't press things.
+Code: `app/src/hand/` (`handControl.ts`, `handPointer.ts`, `handTracking.ts`, `drawHand.ts`).

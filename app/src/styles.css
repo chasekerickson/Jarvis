@@ -444,12 +444,13 @@ body.jarvis-drag {
   min-inline-size: 0;
 }
 
-/* Your hand, drawn as faint blue points over the hologram in hand mode. */
-.scan-hand {
-  position: absolute;
+/* Hand control: your hand and the hand cursor, drawn over everything. */
+.hand-overlay {
+  position: fixed;
   inset: 0;
   inline-size: 100%;
   block-size: 100%;
   pointer-events: none;
+  z-index: 1000;
   color: var(--uit-color-accent-cyan);
 }
