@@ -139,11 +139,11 @@ const RESPONSE_SCHEMA = {
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 /** Sends one request, trying each Gemini model in turn until one is available. */
-async function callGemini(body: object, signal?: AbortSignal): Promise<{data: any; status: number; detail: string}> {
+async function callGemini(body: object, signal?: AbortSignal, onlyModels?: string[]): Promise<{data: any; status: number; detail: string}> {
   const key = getKey();
   if (!key) throw new JarvisError('I have no key yet, sir. Please add it to the app address.');
   const saved = localStorage.getItem(MODEL_STORAGE);
-  const models = saved ? [saved, ...DEFAULT_MODELS.filter(m => m !== saved)] : DEFAULT_MODELS;
+  const models = onlyModels ?? (saved ? [saved, ...DEFAULT_MODELS.filter(m => m !== saved)] : DEFAULT_MODELS);
 
   let last: {data: any; status: number; detail: string} = {data: null, status: 0, detail: ''};
   for (const model of models) {
@@ -160,7 +160,7 @@ async function callGemini(body: object, signal?: AbortSignal): Promise<{data: an
       throw new JarvisError("I can't reach the internet just now, sir.");
     }
     if (response.ok) {
-      localStorage.setItem(MODEL_STORAGE, model); // remember the model that works
+      if (!onlyModels) localStorage.setItem(MODEL_STORAGE, model); // remember the model that works
       return {data: await response.json(), status: 200, detail: ''};
     }
     let detail = '';
@@ -307,4 +307,14 @@ export async function askJson<T>(instructions: string, parts: object[], schema: 
   } catch {
     throw new JarvisError('Google sent back something I could not read, sir.');
   }
+}
+
+/**
+ * A plain request to particular Gemini models, for special jobs (such as tracing an
+ * object's outline, which only some models can do). Returns the reply text.
+ */
+export async function askGeminiText(body: object, models: string[], signal?: AbortSignal): Promise<string> {
+  const res = await callGemini(body, signal, models);
+  if (res.status !== 200) throw friendlyError(res.status, res.detail);
+  return textOf(res.data);
 }

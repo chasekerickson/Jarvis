@@ -38,7 +38,7 @@ Code: `app/src/backupVoice.ts`, `app/src/kokoroWorker.ts`.
 ## Scan to 3D hologram (v13)
 
 Say **"Jarvis, scan this"** (or pinch **Scan**, the camera button). Jarvis takes a photo, sends it
-to a free AI service on Hugging Face (Microsoft TRELLIS.2, with two backups), and shows the result
+to a free AI service on Hugging Face (TRELLIS, with two backups), and shows the result
 as a spinning **blue hologram**: outline only, no colours, with the AI's best guess for the back.
 
 - **Colour / Hologram** switches between the blue outline and the full-colour model.
@@ -59,7 +59,13 @@ on both the glasses and the phone. The key is stored on that device only and rem
 Scans are saved on the device and in a **private** `jarvis-scans` folder in your own Hugging Face account,
 so the phone and the glasses share them.
 
-**Limits:** the free allowance is roughly 3 scans a day. When it is used up, Jarvis says so; it refreshes within a day.
+**Limits:** a free Hugging Face account gets a few minutes of AI computer time a day. Each service books
+time up front (TRELLIS 2 min, Stable Fast 3D 1 min, TRELLIS.2 4 min), so it is roughly 2–3 scans a day and
+TRELLIS.2 only works on a paid account. When the time is used up, Jarvis says how many hours until it comes back.
+
+**Subject only (v19):** before building, Jarvis asks Gemini to trace the outline of the main person or object
+(the thing nearest the middle of your view), cuts it out on the glasses and sends only that, with a see-through
+background. If the outline can't be traced, it crops to the subject; failing that, it sends the whole photo.
 Photos you scan are sent to Hugging Face's servers to be processed.
 
 **Floating view (v15):** the hologram fills the whole display. After 5 seconds without a press, the title,

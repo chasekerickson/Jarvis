@@ -27,6 +27,7 @@ import {
   microphoneSlashFilled,
 } from '@wearables-ui-toolkit/icons';
 import {CameraError, takePhoto} from './camera';
+import {cutOut} from './cutout';
 import {photoTo3d, ScanLimitReached} from './scan3d';
 import {listScans, rememberObject, saveScan, scanFile, type ScanInfo} from './scanStore';
 import {getHfKey} from './hfKey';
@@ -60,6 +61,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const [, tick] = useState(0);
   const [note, setNote] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [cut, setCut] = useState(false);
   const [current, setCurrent] = useState<{
     info: ScanInfo;
     model: Blob;
@@ -110,12 +112,17 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       }
       const photo = await takePhoto();
       if (!alive()) return;
-      setStatus('Photo taken. Sending it off…');
+      setStatus('Photo taken. Separating the subject from the background…');
       setPhotoUrl(URL.createObjectURL(photo));
+      setCut(false);
       setPhase('building');
-      // While the 3D model builds, Jarvis works out what the object is and its size.
+      // Meanwhile Jarvis works out what the object is and its size.
       const identifying = identifyQuietly(photo);
-      const {model, service} = await photoTo3d(photo, (s) => alive() && setStatus(s));
+      const subject = await cutOut(photo);
+      if (!alive()) return;
+      if (subject) setPhotoUrl(URL.createObjectURL(subject.image));
+      setCut(subject?.kind === 'cut');
+      const {model, service} = await photoTo3d(subject?.image ?? photo, (s) => alive() && setStatus(s));
       if (!alive()) return;
       setStatus('Saving…');
       const found = await identifying;
@@ -284,8 +291,8 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
           {phase === 'viewer' ? (
             <canvas ref={overlayRef} className="scan-hand" aria-hidden="true" />
           ) : photoUrl ? (
-            <div className="scan-photo">
-              <img src={photoUrl} alt="The photo being scanned" />
+            <div className={cut ? 'scan-photo scan-photo--cut' : 'scan-photo'}>
+              <img src={photoUrl} alt={cut ? 'The subject, cut out of the photo' : 'The photo being scanned'} />
               <div className="scan-line" />
             </div>
           ) : null}

@@ -341,6 +341,13 @@ body.jarvis-drag {
   /* Fade the photo out towards its edges so there is no hard frame. */
   mask-image: radial-gradient(closest-side, #000 55%, transparent);
 }
+/* A cut-out subject has no background of its own, so it needs no soft frame. */
+.scan-photo--cut {
+  mask-image: none;
+}
+.scan-photo--cut img {
+  object-fit: contain;
+}
 .scan-photo img {
   inline-size: 100%;
   block-size: 100%;
