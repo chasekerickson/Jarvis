@@ -13,12 +13,20 @@ export interface Hologram {
   nudge(delta: number): void;
   /** Turn the slow automatic spin on or off. */
   setSpinning(on: boolean): void;
+  /** Turn by hand (a pinch-and-drag): sideways spins, up/down tilts. Values in radians. */
+  drag(spin: number, tilt: number): void;
+  /** Move closer (positive) or further away (negative), in steps. */
+  zoom(steps: number): void;
   dispose(): void;
 }
 
 const CYAN = 0x4fd8ff;
 /** How finely the hologram outline follows the shape (higher = more lines). */
 const GRID_CELLS = 34;
+const MAX_TILT = 0.9;
+const ZOOM_STEP = 1.2;
+const MIN_DISTANCE = 2.6;
+const MAX_DISTANCE = 9;
 const SPIN_PER_SECOND = 0.45;
 /** After you turn it by hand, it waits this long before spinning again. */
 const HOLD_AFTER_TOUCH_MS = 2500;
@@ -182,15 +190,23 @@ export async function createHologram(host: HTMLElement, glb: Blob): Promise<Holo
   scene.fog = new THREE.Fog(0x000000, 4.2, 7);
   const spinner = new THREE.Group();
   spinner.add(wireHolder, colorHolder);
-  scene.add(spinner, ring);
+  // Tilting leans the model (and its ring) towards or away from you.
+  const tilter = new THREE.Group();
+  tilter.add(spinner, ring);
+  scene.add(tilter);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 2.2));
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.position.set(2, 3, 4);
   scene.add(sun);
 
   const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 20);
-  camera.position.set(0, 0.6, 5.4);
-  camera.lookAt(0, 0, 0);
+  const BASE_DISTANCE = 5.4;
+  let distance = BASE_DISTANCE;
+  const placeCamera = () => {
+    camera.position.set(0, (0.6 * distance) / BASE_DISTANCE, distance);
+    camera.lookAt(0, 0, 0);
+  };
+  placeCamera();
 
   const renderer = new THREE.WebGLRenderer({antialias: true});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -212,7 +228,7 @@ export async function createHologram(host: HTMLElement, glb: Blob): Promise<Holo
     wireHolder.visible = mode === 'wire';
     colorHolder.visible = mode === 'color';
     ring.visible = mode === 'wire';
-    scene.fog = mode === 'wire' ? new THREE.Fog(0x000000, 4.2, 7) : null;
+    scene.fog = mode === 'wire' ? new THREE.Fog(0x000000, distance - 1.2, distance + 1.6) : null;
   };
   applyMode();
 
@@ -266,6 +282,21 @@ export async function createHologram(host: HTMLElement, glb: Blob): Promise<Holo
     },
     setSpinning(on) {
       spinning = on;
+    },
+    drag(spin, tilt) {
+      turnTo = null;
+      spinner.rotation.y += spin;
+      tilter.rotation.x = Math.max(-MAX_TILT, Math.min(MAX_TILT, tilter.rotation.x + tilt));
+      heldUntil = performance.now() + HOLD_AFTER_TOUCH_MS;
+    },
+    zoom(steps) {
+      distance = Math.max(MIN_DISTANCE, Math.min(MAX_DISTANCE, distance * Math.pow(ZOOM_STEP, -steps)));
+      placeCamera();
+      // Keep the depth fade in step with the new distance.
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.near = distance - 1.2;
+        scene.fog.far = distance + 1.6;
+      }
     },
     nudge(delta) {
       turnTo = (turnTo ?? spinner.rotation.y) + delta;

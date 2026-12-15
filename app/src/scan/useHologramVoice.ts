@@ -16,6 +16,7 @@ export interface HologramActions {
   save(): void;
   newScan(): void;
   showScans(): void;
+  handMode(on: boolean): void;
   back(): void;
 }
 
@@ -108,6 +109,10 @@ export function useHologramVoice({
         break;
       case 'save':
         a.save();
+        break;
+      case 'hand_on':
+      case 'hand_off':
+        a.handMode(action === 'hand_on');
         break;
       case 'new_scan':
         a.newScan();

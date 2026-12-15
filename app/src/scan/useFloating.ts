@@ -1,51 +1,134 @@
 // "Floating" view: after a few quiet seconds, every control and label fades away so only
 // the hologram is left (black is see-through on the glasses, so it seems to hang in the air).
-// The next press, pinch or touch only brings the controls back; it never triggers a button.
+//
+// While it floats, the Neural Band (or a finger on the phone) steers the hologram directly:
+//   pinch and drag   -> spin it (sideways) and tilt it (up/down)
+//   swipe left/right -> turn it
+//   swipe up/down    -> move closer / further away
+//   a quick pinch    -> bring the controls back (it never presses a button by accident)
 
 import {useEffect, useRef, useState} from 'react';
 
 /** How long the controls stay after the last press. */
 const HIDE_AFTER_MS = 5000;
-const WAKE_EVENTS = ['keydown', 'pointerdown', 'wheel'] as const;
+/** Movement (in screen pixels) before a pinch counts as a drag rather than a tap. */
+const DRAG_MIN_PX = 8;
+/** A pinch also sends "Enter"; wait this long to see whether it turns into a drag. */
+const TAP_WAIT_MS = 250;
+/** Ignore the "Enter" that can follow the end of a drag. */
+const AFTER_DRAG_MS = 400;
 
-export function useFloating(active: boolean, onWake: () => void): boolean {
+export type Swipe = 'left' | 'right' | 'up' | 'down';
+
+export interface FloatingHandlers {
+  onWake(): void;
+  onDrag(dx: number, dy: number): void;
+  onSwipe(direction: Swipe): void;
+}
+
+const SWIPES: Record<string, Swipe> = {ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down'};
+
+export function useFloating(active: boolean, handlers: FloatingHandlers): boolean {
   const [floating, setFloating] = useState(false);
-  const floatingRef = useRef(false);
-  const wake = useRef(onWake);
-  wake.current = onWake;
+  const live = useRef(handlers);
+  live.current = handlers;
 
   useEffect(() => {
     if (!active) {
-      floatingRef.current = false;
       setFloating(false);
       return;
     }
-    let timer = 0;
+    let isFloating = false;
+    let hideTimer = 0;
+    let tapTimer = 0;
+    let press: {x: number; y: number; travel: number} | null = null;
+    let dragging = false;
+    let dragEndedAt = 0;
+
     const hideLater = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        floatingRef.current = true;
+      window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        isFloating = true;
         setFloating(true);
         // Nothing invisible should keep the focus.
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       }, HIDE_AFTER_MS);
     };
-    const onActivity = (event: Event) => {
-      if (floatingRef.current) {
-        // This press only wakes the controls up.
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        floatingRef.current = false;
-        setFloating(false);
-        wake.current();
-      }
+    const wake = () => {
+      window.clearTimeout(tapTimer);
+      if (!isFloating) return;
+      isFloating = false;
+      setFloating(false);
+      live.current.onWake();
       hideLater();
     };
-    WAKE_EVENTS.forEach((name) => window.addEventListener(name, onActivity, {capture: true}));
+    /** While floating, the event is ours alone: no button underneath ever sees it. */
+    const swallow = (event: Event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
+    const onKey = (event: KeyboardEvent) => {
+      if (!isFloating) return hideLater();
+      const swipe = SWIPES[event.key];
+      if (swipe) {
+        swallow(event);
+        live.current.onSwipe(swipe);
+      } else if (event.key === 'Enter' || event.key === ' ') {
+        swallow(event);
+        if (dragging || performance.now() - dragEndedAt < AFTER_DRAG_MS) return;
+        window.clearTimeout(tapTimer);
+        tapTimer = window.setTimeout(wake, TAP_WAIT_MS);
+      }
+    };
+    const onDown = (event: PointerEvent) => {
+      if (!isFloating) return hideLater();
+      swallow(event);
+      press = {x: event.clientX, y: event.clientY, travel: 0};
+      dragging = false;
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!isFloating || !press) return;
+      swallow(event);
+      const dx = event.clientX - press.x;
+      const dy = event.clientY - press.y;
+      press = {x: event.clientX, y: event.clientY, travel: press.travel + Math.abs(dx) + Math.abs(dy)};
+      if (!dragging && press.travel >= DRAG_MIN_PX) {
+        dragging = true;
+        window.clearTimeout(tapTimer);
+      }
+      if (dragging) live.current.onDrag(dx, dy);
+    };
+    const onUp = (event: PointerEvent) => {
+      if (!isFloating || !press) return;
+      swallow(event);
+      const wasDrag = dragging;
+      press = null;
+      dragging = false;
+      if (wasDrag) dragEndedAt = performance.now();
+      else wake();
+    };
+    const onClick = (event: MouseEvent) => {
+      if (isFloating) swallow(event);
+    };
+
+    const opts = {capture: true};
+    window.addEventListener('keydown', onKey, opts);
+    window.addEventListener('pointerdown', onDown, opts);
+    window.addEventListener('pointermove', onMove, opts);
+    window.addEventListener('pointerup', onUp, opts);
+    window.addEventListener('pointercancel', onUp, opts);
+    window.addEventListener('click', onClick, opts);
     hideLater();
     return () => {
-      window.clearTimeout(timer);
-      WAKE_EVENTS.forEach((name) => window.removeEventListener(name, onActivity, {capture: true}));
+      window.clearTimeout(hideTimer);
+      window.clearTimeout(tapTimer);
+      window.removeEventListener('keydown', onKey, opts);
+      window.removeEventListener('pointerdown', onDown, opts);
+      window.removeEventListener('pointermove', onMove, opts);
+      window.removeEventListener('pointerup', onUp, opts);
+      window.removeEventListener('pointercancel', onUp, opts);
+      window.removeEventListener('click', onClick, opts);
     };
   }, [active]);
 

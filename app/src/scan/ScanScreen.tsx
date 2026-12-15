@@ -21,6 +21,8 @@ import {
   bookmarkStackFilled,
   cubeFilled,
   cubeOutline,
+  gestureIndexThumbTapRHFilled,
+  gestureIndexThumbTapRHOutline,
   microphoneFilled,
   microphoneSlashFilled,
 } from '@wearables-ui-toolkit/icons';
@@ -28,22 +30,16 @@ import {CameraError, takePhoto} from './camera';
 import {photoTo3d, ScanLimitReached} from './scan3d';
 import {listScans, rememberObject, saveScan, scanFile, type ScanInfo} from './scanStore';
 import {getHfKey} from './hfKey';
-import {identifyObject, sizeLabel, type ObjectInfo} from './scanBrain';
-import {useHologramVoice, type HoloVoiceState} from './useHologramVoice';
+import {identifyObject, type ObjectInfo} from './scanBrain';
+import {useHologramVoice} from './useHologramVoice';
 import {ScanList, type ListedScan} from './ScanList';
 import {useFloating} from './useFloating';
+import {useHandMode} from './useHandMode';
+import {ViewerCaption} from './ViewerCaption';
 import {primeAudio} from '../voice';
 import type {Hologram, HologramMode} from './hologram';
 
 type Phase = 'shooting' | 'building' | 'viewer' | 'list' | 'problem';
-
-const VOICE_LINE: Record<HoloVoiceState, string> = {
-  off: 'Mic off. Pinch Talk to give voice commands.',
-  speaking: '',
-  listening: 'Listening: say colour, turn it around, stop spinning, save, or back.',
-  hearing: 'Listening…',
-  thinking: 'One moment…',
-};
 
 /** Asks Jarvis what the object is, but never lets that hold up or break the scan. */
 function identifyQuietly(photo: Blob): Promise<ObjectInfo | undefined> {
@@ -70,6 +66,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const newScanRef = useRef<ButtonHandle>(null);
   const backRef = useRef<ButtonHandle>(null);
   const micRef = useRef<ButtonHandle>(null);
+  const overlayRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const next = phase === 'viewer' ? micRef : phase === 'problem' ? newScanRef : phase === 'list' ? null : backRef;
     const frame = requestAnimationFrame(() => next?.current?.getElement()?.focus());
@@ -84,6 +81,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   // ---------- Making a new scan ----------
 
   async function newScan() {
+    hand.stop(); // the camera is needed for the photo
     const id = ++run.current;
     const alive = () => run.current === id;
     primeAudio();
@@ -202,9 +200,16 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   useEffect(() => holoRef.current?.setMode(mode), [mode]);
 
   // After a few quiet seconds, only the hologram is left, floating in view.
-  const floating = useFloating(phase === 'viewer', () =>
-    requestAnimationFrame(() => micRef.current?.getElement()?.focus()),
-  );
+  const floating = useFloating(phase === 'viewer', {
+    onWake: () => requestAnimationFrame(() => micRef.current?.getElement()?.focus()),
+    onDrag: (dx, dy) => holoRef.current?.drag(dx * 0.012, dy * 0.008),
+    onSwipe: (dir) => {
+      if (dir === 'up' || dir === 'down') holoRef.current?.zoom(dir === 'up' ? 1 : -1);
+      else holoRef.current?.nudge(dir === 'left' ? -Math.PI / 4 : Math.PI / 4);
+    },
+  });
+
+  const hand = useHandMode(phase === 'viewer', holoRef, overlayRef);
 
   const voice = useHologramVoice({
     scanId: phase === 'viewer' && current ? current.info.id : null,
@@ -216,6 +221,9 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       save: saveFile,
       newScan: () => void newScan(),
       showScans: () => void showList(),
+      handMode: (on) => {
+        if (on !== hand.on) hand.toggle();
+      },
       back: onClose,
     },
   });
@@ -254,6 +262,9 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               role="img"
               aria-label={`3D model shown as ${mode === 'wire' ? 'a blue hologram' : 'full colour'}, spinning`}
             />
+          ) : null}
+          {phase === 'viewer' ? (
+            <canvas ref={overlayRef} className="scan-hand" aria-hidden="true" />
           ) : photoUrl ? (
             <div className="scan-photo">
               <img src={photoUrl} alt="The photo being scanned" />
@@ -275,23 +286,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
             </TextView>
           </div>
         ) : null}
-        {phase === 'viewer' && object ? (
-          <div className="clamp-1">
-            <TextView as="p" textStyle={TextStyle.BODY2_EMPHASIZED}>
-              {object.name.replace(/^(a|an|the) /i, '').replace(/^./, (c) => c.toUpperCase())}
-            </TextView>
-            <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
-              {sizeLabel(object)}
-            </TextView>
-          </div>
-        ) : null}
-        {phase === 'viewer' && (voice.note || VOICE_LINE[voice.state]) ? (
-          <div className="clamp-1">
-            <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
-              {voice.note || VOICE_LINE[voice.state]}
-            </TextView>
-          </div>
-        ) : null}
+        {phase === 'viewer' ? <ViewerCaption object={object} hand={hand} voice={voice} /> : null}
         {note ? (
           <div className="clamp-1">
             <TextView as="p" textStyle={TextStyle.META2} textColor={TextColor.SECONDARY}>
@@ -331,6 +326,15 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               showLoader={voice.state === 'thinking'}
               onClick={voice.toggleMic}
               aria-label={voice.micOn ? 'Stop Jarvis listening' : 'Give Jarvis voice commands'}
+            />
+          ) : null}
+          {phase === 'viewer' ? (
+            <Button
+              title={hand.on ? 'Hand on' : 'Hand'}
+              icon={hand.on ? gestureIndexThumbTapRHFilled : gestureIndexThumbTapRHOutline}
+              showLoader={hand.state === 'starting'}
+              onClick={hand.toggle}
+              aria-label={hand.on ? 'Stop hand tracking' : 'Control the hologram with your hand (uses the camera)'}
             />
           ) : null}
           {phase === 'viewer' ? (

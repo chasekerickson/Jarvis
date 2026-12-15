@@ -66,3 +66,21 @@ Photos you scan are sent to Hugging Face's servers to be processed.
 text and buttons fade away so only the hologram is left, floating in the air (black is see-through on
 the glasses). Any press, pinch or touch brings the controls back (that press does nothing else).
 Voice commands keep working while the controls are hidden.
+
+## Hand control (v16)
+
+**Neural Band (always on, in the floating view):** once the controls have faded away,
+- **pinch and drag**: grab the hologram, sideways to spin it, up/down to tilt it
+- **swipe left / right**: turn it
+- **swipe up / down**: zoom in / out
+- **quick pinch**: bring the controls back (it never presses a button by accident)
+
+**Hand mode (camera, optional):** pinch the **hand button** on the hologram screen, or say "hand mode on".
+The glasses camera watches your hand (on the device; nothing is uploaded) and draws it as faint blue dots.
+- **pinch thumb and index, then move**: grab and turn the hologram
+- **while pinched, bring your hand closer / further**: zoom in / out
+- **open hand, held still**: stop or restart the spin
+- **open hand, quick sweep left or right**: turn it a quarter
+
+Hand mode uses the camera (its light stays on) and more battery. It switches itself off after two minutes
+without seeing a hand, and whenever you leave the hologram. The first start downloads about 20 MB, once.

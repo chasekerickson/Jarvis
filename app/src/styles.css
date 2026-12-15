@@ -13,6 +13,8 @@ body,
 
 body {
   overflow: hidden;
+  /* Lets the Neural Band's pinch-and-drag reach the hologram as a drag. */
+  touch-action: none;
 }
 
 * {
@@ -363,6 +365,7 @@ body {
 }
 
 .scan-list {
+  touch-action: pan-y;
   min-block-size: 0;
   padding-inline: var(--uit-spacing-large);
 }
@@ -400,4 +403,14 @@ body {
   opacity: 0;
   pointer-events: none;
   min-inline-size: 0;
+}
+
+/* Your hand, drawn as faint blue points over the hologram in hand mode. */
+.scan-hand {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+  color: var(--uit-color-accent-cyan);
 }

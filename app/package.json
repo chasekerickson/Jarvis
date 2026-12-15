@@ -12,6 +12,7 @@
   "dependencies": {
     "@gradio/client": "^2.9.0",
     "@huggingface/hub": "^2.18.1",
+    "@mediapipe/tasks-vision": "^1.4.0",
     "@wearables-ui-toolkit/icons": "130.33.0",
     "@wearables-ui-toolkit/mrbd": "130.33.0",
     "kokoro-js": "^1.2.1",

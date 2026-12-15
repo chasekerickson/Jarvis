@@ -84,6 +84,8 @@ export type HologramAction =
   | 'turn_right'
   | 'turn_around'
   | 'save'
+  | 'hand_on'
+  | 'hand_off'
   | 'new_scan'
   | 'show_scans'
   | 'back'
@@ -99,6 +101,8 @@ const ACTIONS: HologramAction[] = [
   'turn_right',
   'turn_around',
   'save',
+  'hand_on',
+  'hand_off',
   'new_scan',
   'show_scans',
   'back',
@@ -126,7 +130,7 @@ export async function hologramCommand(
       `The user is looking at a 3D scan shown as a ${mode === 'wire' ? 'blue outline hologram' : 'full-colour model'} on their glasses. ${about}`,
       'The audio clip is what they just said. Choose one "action":',
       'colour (show full colour), hologram (show the blue outline), spin (start spinning), stop_spin (stop/hold it still),',
-      'turn_left, turn_right, turn_around (show the back), save (save/download the 3D file), new_scan (scan something else),',
+      'turn_left, turn_right, turn_around (show the back), save (save/download the 3D file), hand_on / hand_off (start or stop hand tracking, "hand mode"), new_scan (scan something else),',
       'show_scans (list saved scans), back (done, close, exit, go back to Jarvis), stop_listening (stop listening / mute), or none.',
       'For questions about the object (size, what it is, what it is used for), use action "none" and answer in "reply".',
       'For an action, "reply" is a very short spoken confirmation (2 to 6 words), or empty for spin and turn commands.',
