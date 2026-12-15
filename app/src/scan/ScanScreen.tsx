@@ -121,8 +121,8 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       if (!alive()) return;
       setStartedAt(Date.now());
       setPhase('building');
-      const screen = {status: setStatus, preview: (url: string, isCut: boolean) => (setPhotoUrl(url), setCut(isCut))};
-      const built = await buildScan(photo, screen, alive);
+      const preview = (url: string, isCut: boolean) => (setPhotoUrl(url), setCut(isCut));
+      const built = await buildScan(photo, {status: setStatus, preview, note: setNote}, alive);
       if (!built || !alive()) return;
       setNote(built.cloudNote);
       setObject(built.found ?? null);

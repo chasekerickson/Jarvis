@@ -6,6 +6,7 @@
 
 import {askGeminiText} from '../brain';
 import {toBase64} from './scanBrain';
+import {cleanMask} from './maskClean';
 
 /** Only the Gemini 2.5 models can trace outlines. */
 const OUTLINE_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
@@ -107,16 +108,20 @@ export async function makeSubject(photo: Blob, traced: Traced): Promise<Subject 
         mctx.drawImage(maskImg, left - cx, top - cy, bw, bh);
         const maskPx = mctx.getImageData(0, 0, cw, ch).data;
         const pic = ctx.getImageData(0, 0, cw, ch);
-        let kept = 0;
-        for (let i = 0; i < maskPx.length; i += 4) {
+        const alpha = new Uint8Array(cw * ch);
+        for (let i = 0; i < alpha.length; i++) {
           // Soft edge: fully clear below 90, fully solid above 165.
-          const v = maskPx[i + 3] === 0 ? 0 : maskPx[i];
-          const a = Math.max(0, Math.min(255, ((v - 90) / 75) * 255));
-          pic.data[i + 3] = a;
-          if (a > 127) kept++;
+          const v = maskPx[i * 4 + 3] === 0 ? 0 : maskPx[i * 4];
+          alpha[i] = Math.max(0, Math.min(255, ((v - 90) / 75) * 255));
         }
-        // Only trust an outline that covers a fair part of its box.
-        if (kept > bw * bh * 0.08) {
+        const kept = cleanMask(alpha, cw, ch);
+        for (let i = 0; i < alpha.length; i++) {
+          pic.data[i * 4 + 3] = alpha[i];
+          // Background pixels also turn plain grey, so nothing of it could show even if a service ignored the see-through part.
+          if (alpha[i] === 0) pic.data.fill(128, i * 4, i * 4 + 3);
+        }
+        // Only trust an outline that covers a fair part of its box, but not the whole picture.
+        if (kept > bw * bh * 0.08 && kept < cw * ch * 0.9) {
           ctx.putImageData(pic, 0, 0);
           return {image: await canvasBlob(out, 'image/png'), kind: 'cut'};
         }
@@ -128,28 +133,44 @@ export async function makeSubject(photo: Blob, traced: Traced): Promise<Subject 
   return {image: await canvasBlob(out, 'image/jpeg'), kind: 'crop'};
 }
 
-/** Returns the subject on its own, or null to use the whole photo. Never throws. */
+async function traceWith(photo: Blob, model: string, signal: AbortSignal): Promise<Subject | null> {
+  const text = await askGeminiText(
+    {
+      contents: [
+        {
+          role: 'user',
+          parts: [{inlineData: {mimeType: photo.type || 'image/jpeg', data: await toBase64(photo)}}, {text: ASK}],
+        },
+      ],
+      generationConfig: {responseMimeType: 'application/json', thinkingConfig: {thinkingBudget: 0}},
+    },
+    [model],
+    signal,
+  );
+  const traced = readTraced(text);
+  return traced ? makeSubject(photo, traced) : null;
+}
+
+/**
+ * Returns the subject on its own: cut out if possible (each outline model gets a try),
+ * else cropped to it, else null to use the whole photo. Never throws.
+ */
 export async function cutOut(photo: Blob): Promise<Subject | null> {
   const stop = new AbortController();
   const timer = window.setTimeout(() => stop.abort(), WAIT_MS);
+  let crop: Subject | null = null;
   try {
-    const text = await askGeminiText(
-      {
-        contents: [
-          {
-            role: 'user',
-            parts: [{inlineData: {mimeType: photo.type || 'image/jpeg', data: await toBase64(photo)}}, {text: ASK}],
-          },
-        ],
-        generationConfig: {responseMimeType: 'application/json', thinkingConfig: {thinkingBudget: 0}},
-      },
-      OUTLINE_MODELS,
-      stop.signal,
-    );
-    const traced = readTraced(text);
-    return traced ? await makeSubject(photo, traced) : null;
-  } catch {
-    return null;
+    for (const model of OUTLINE_MODELS) {
+      if (stop.signal.aborted) break;
+      try {
+        const subject = await traceWith(photo, model, stop.signal);
+        if (subject?.kind === 'cut') return subject;
+        crop ??= subject;
+      } catch {
+        /* try the next model */
+      }
+    }
+    return crop;
   } finally {
     window.clearTimeout(timer);
   }

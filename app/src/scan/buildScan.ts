@@ -20,6 +20,8 @@ export interface BuildScreen {
   status(message: string): void;
   /** The picture to show while building, and whether it is a cut-out. */
   preview(url: string, cut: boolean): void;
+  /** A one-line note under the status. */
+  note(text: string): void;
 }
 
 export interface Built {
@@ -38,6 +40,11 @@ export async function buildScan(photo: Blob, screen: BuildScreen, alive: () => b
   const subject = await cutOut(photo);
   if (!alive()) return null;
   if (subject) screen.preview(URL.createObjectURL(subject.image), subject.kind === 'cut');
+  screen.note(
+    subject?.kind === 'cut'
+      ? 'Subject separated from the background.'
+      : 'Could not trace its outline; the 3D service will remove the background.',
+  );
   const {model, service} = await photoTo3d(subject?.image ?? photo, (s) => alive() && screen.status(s));
   if (!alive()) return null;
   screen.status('Saving…');

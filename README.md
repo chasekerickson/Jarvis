@@ -72,7 +72,10 @@ TRELLIS.2 only works on a paid account. When the time is used up, Jarvis says ho
 
 **Subject only (v19):** before building, Jarvis asks Gemini to trace the outline of the main person or object
 (the thing nearest the middle of your view), cuts it out on the glasses and sends only that, with a see-through
-background. If the outline can't be traced, it crops to the subject; failing that, it sends the whole photo.
+background. The outline is tidied first (stray specks of background cleared, pinholes filled, while
+real gaps such as between a stand's legs stay open), and background pixels are also turned plain grey.
+If the first Gemini model can't trace it, a second one tries (v21). If neither can, Jarvis crops to
+the subject and the 3D service removes the background itself. The scan screen says which happened.
 Photos you scan are sent to Hugging Face's servers to be processed.
 
 **Floating view (v15):** the hologram fills the whole display. After 5 seconds without a press, the title,
