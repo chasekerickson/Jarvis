@@ -30,6 +30,21 @@ function setSpeaking(on: boolean) {
   speaking = on;
   speakingListeners.forEach(l => l(on));
 }
+// Resolves the promise returned by speak() once Jarvis has finished (or been stopped).
+let finishSpeech: (() => void) | null = null;
+function endSpeech() {
+  setSpeaking(false);
+  const done = finishSpeech;
+  finishSpeech = null;
+  done?.();
+}
+function waitForSpeechEnd(): Promise<void> {
+  finishSpeech?.();
+  return new Promise(resolve => {
+    finishSpeech = resolve;
+  });
+}
+
 export function watchSpeaking(onChange: (on: boolean) => void): () => void {
   speakingListeners.add(onChange);
   onChange(speaking);
@@ -67,9 +82,10 @@ function pickBuiltInVoice(): SpeechSynthesisVoice | null {
   );
 }
 
-function speakBuiltIn(text: string) {
-  if (!builtInAvailable()) return;
+function speakBuiltIn(text: string): Promise<void> {
+  if (!builtInAvailable()) return Promise.resolve();
   window.speechSynthesis.cancel();
+  const done = waitForSpeechEnd();
   const u = new SpeechSynthesisUtterance(text);
   const v = pickBuiltInVoice();
   if (v) u.voice = v;
@@ -77,9 +93,10 @@ function speakBuiltIn(text: string) {
   u.rate = 0.95;
   u.pitch = 0.9;
   u.onstart = () => setSpeaking(true);
-  u.onend = () => setSpeaking(false);
-  u.onerror = () => setSpeaking(false);
+  u.onend = endSpeech;
+  u.onerror = endSpeech;
   window.speechSynthesis.speak(u);
+  return done;
 }
 
 // ---------- Google AI voice ----------
@@ -88,6 +105,36 @@ let audioCtx: AudioContext | null = null;
 let playing: AudioBufferSourceNode | null = null;
 let inflight: AbortController | null = null;
 let cache: {text: string; buffer: AudioBuffer} | null = null;
+
+/** The shared sound channel (also used by the microphone for voice chat). */
+export function getAudioContext(): AudioContext | null {
+  primeAudio();
+  return audioCtx;
+}
+
+/** Short synthesized sound cues (free, no internet): start-up, listening, and goodbye. */
+export function playCue(kind: 'boot' | 'listen' | 'end'): void {
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  const notes: [number, number, number][] =
+    kind === 'boot'
+      ? [[220, 0, 0.5], [330, 0.15, 0.5], [440, 0.3, 0.6], [660, 0.45, 0.7]]
+      : kind === 'listen'
+        ? [[660, 0, 0.12], [990, 0.09, 0.16]]
+        : [[880, 0, 0.12], [587, 0.1, 0.2]];
+  const t0 = audioCtx.currentTime + 0.02;
+  for (const [freq, at, len] of notes) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, t0 + at);
+    gain.gain.linearRampToValueAtTime(kind === 'boot' ? 0.08 : 0.12, t0 + at + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t0 + at);
+    osc.stop(t0 + at + len + 0.05);
+  }
+}
 
 /** Must be called directly inside a pinch/tap so the glasses allow sound to play later. */
 export function primeAudio() {
@@ -183,27 +230,29 @@ async function fetchGoogleVoice(text: string, signal: AbortSignal): Promise<Audi
   throw new Error(problems.join('; ') || 'no voice model found for this key');
 }
 
-function play(buffer: AudioBuffer) {
-  if (!audioCtx) return;
+function play(buffer: AudioBuffer): Promise<void> {
+  if (!audioCtx) return Promise.resolve();
   playing?.stop();
+  const done = waitForSpeechEnd();
   const src = audioCtx.createBufferSource();
   src.buffer = buffer;
   src.connect(audioCtx.destination);
   src.onended = () => {
-    if (playing === src) setSpeaking(false);
+    if (playing === src) endSpeech();
   };
   src.start();
   setSpeaking(true);
   playing = src;
+  return done;
 }
 
 // ---------- Public ----------
 
+/** Says the text and resolves once Jarvis has finished speaking (or was stopped). */
 export async function speak(text: string): Promise<void> {
   stopSpeaking();
   if (cache?.text === text && audioCtx) {
-    play(cache.buffer); // replay without using up the free allowance
-    return;
+    return play(cache.buffer); // replay without using up the free allowance
   }
   if (getKey()) {
     const controller = new AbortController();
@@ -211,7 +260,7 @@ export async function speak(text: string): Promise<void> {
     const timer = window.setTimeout(() => controller.abort(), 20000);
     try {
       const buffer = await fetchGoogleVoice(text, controller.signal);
-      if (inflight !== controller) return; // a newer request replaced this one
+      if (inflight !== controller) return; // a newer request (or stop) replaced this one
       if (audioCtx && audioCtx.state !== 'running') {
         try {
           await audioCtx.resume();
@@ -223,10 +272,9 @@ export async function speak(text: string): Promise<void> {
         throw new Error(`glasses kept the sound channel ${audioCtx?.state ?? 'closed'}`);
       }
       cache = {text, buffer};
-      play(buffer);
       voiceProblem = '';
       setStatus('google');
-      return;
+      return play(buffer);
     } catch (err) {
       if (inflight !== controller) return;
       voiceProblem = controller.signal.aborted
@@ -239,7 +287,7 @@ export async function speak(text: string): Promise<void> {
       window.clearTimeout(timer);
     }
   }
-  speakBuiltIn(text);
+  return speakBuiltIn(text);
 }
 
 export function stopSpeaking(): void {
@@ -251,6 +299,6 @@ export function stopSpeaking(): void {
     /* already stopped */
   }
   playing = null;
-  setSpeaking(false);
   if (builtInAvailable()) window.speechSynthesis.cancel();
+  endSpeech();
 }

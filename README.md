@@ -19,3 +19,11 @@ Jarvis saves it on the glasses and then removes it from the address.
 ## Rebuild
 
     cd app && npm install && npm run build
+
+## Voice chat (v7)
+
+Pinch **Voice chat** and Jarvis listens continuously: speak, pause, and he answers
+out loud, then listens again. Say "goodbye" or pinch **End chat** to stop; pinch
+**Interrupt** to cut him off. Spoken clips go to Gemini directly (no separate
+speech-to-text service). Code: `app/src/listen.ts` (microphone + pause detection),
+`app/src/useJarvis.ts` (conversation loop), `app/src/Hud.tsx` (animated core).

@@ -36,87 +36,163 @@ body {
   gap: var(--uit-spacing-small);
 }
 
-.content-inset {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--uit-spacing-large) + var(--uit-spacing-xsmall));
+/* One screen, no scrolling: the HUD takes whatever height the caption and buttons leave. */
+.stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  block-size: 100%;
+  min-block-size: 0;
   min-inline-size: 0;
-  padding: var(--uit-spacing-large);
 }
 
-.exchange {
+.caption {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--uit-spacing-xsmall);
   min-inline-size: 0;
+  padding-inline: var(--uit-spacing-large);
+  padding-block-end: var(--uit-spacing-small);
+  text-align: center;
 }
 
+.clamp-1 > *,
+.clamp-3 > * {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.clamp-1 > * {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.clamp-3 > * {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
 
-/* ===== Jarvis HUD (original design) ===== */
+/* ===== Jarvis HUD (original design) =====
+   Every speed is a multiple of --t (1.5 s). */
+
+.hud-frame {
+  --t: 1.5s; /* base speed for every HUD animation */
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--uit-color-accent-cyan);
+}
+
+.hud-strip {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+}
 
 .hud {
+  --lvl: 0;
   display: block;
-  inline-size: 85%;
-  margin-inline: auto;
-  block-size: auto;
-  color: var(--uit-color-accent-cyan);
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
 }
 
 .hud-stroke {
   stroke: currentColor;
 }
-
 .hud-fill {
   fill: currentColor;
 }
-
 .hud-text text {
   fill: currentColor;
 }
-
 .hud-dim {
   fill-opacity: 0.7;
 }
 
-.hud-spin-slow,
-.hud-spin-fast,
+.hud-boot,
+.hud-spin,
 .hud-core,
-.hud-meter path,
-.hud-scan {
+.hud-bar {
   transform-box: fill-box;
   transform-origin: center;
 }
 
-.hud-scan {
+/* Always moving. */
+.hud-ring-ticks {
+  animation: hud-rotate calc(var(--t) * 40) linear infinite;
+}
+.hud-ring-segments {
+  animation: hud-rotate calc(var(--t) * 12) linear infinite reverse;
+}
+.hud-ring-dash {
+  animation: hud-rotate calc(var(--t) * 8) linear infinite;
+}
+.hud-bars {
+  animation: hud-rotate calc(var(--t) * 30) linear infinite reverse;
+}
+.hud-orbit-a {
+  animation: hud-rotate calc(var(--t) * 6) linear infinite;
+}
+.hud-orbit-b {
+  animation: hud-rotate calc(var(--t) * 4) linear infinite reverse;
+}
+.hud-orbit-c {
+  animation: hud-rotate calc(var(--t) * 3) linear infinite;
+}
+.hud-core {
+  animation: hud-breathe calc(var(--t) * 2) ease-in-out infinite alternate;
+}
+.hud-sweep {
   opacity: 0;
-  transform-origin: left center;
+  transition: opacity calc(var(--t) / 3);
 }
 
-/* Thinking: rings rotate and a scan line sweeps. */
-.hud--thinking .hud-spin-fast {
-  animation: hud-rotate calc(var(--uit-shimmer-animation-duration) * 1) linear infinite;
-}
-.hud--thinking .hud-spin-slow {
-  animation: hud-rotate calc(var(--uit-shimmer-animation-duration) * 6) linear infinite reverse;
-}
-.hud--thinking .hud-scan {
-  opacity: 1;
-  animation: hud-sweep var(--uit-shimmer-animation-duration) ease-in-out infinite alternate;
-}
-
-/* Speaking: the core pulses and the level meter moves. */
-.hud--speaking .hud-core {
-  animation: hud-pulse calc(var(--uit-shimmer-animation-duration) / 2) ease-in-out infinite alternate;
-}
-.hud--speaking .hud-meter path {
+/* Voice ripple: the bars grow with the microphone level. */
+.hud-bar {
   transform-origin: bottom center;
-  animation: hud-level calc(var(--uit-shimmer-animation-duration) / 3) ease-in-out infinite alternate;
+  transform: scaleY(calc(0.18 + var(--lvl) * var(--k) * 0.82));
+  transition: transform calc(var(--t) / 12) linear;
 }
-.hud--speaking .hud-meter path:nth-child(2n) {
-  animation-delay: calc(var(--uit-shimmer-animation-duration) / -5);
+
+/* Listening / hearing you: the core swells with your voice. */
+.hud--listening .hud-core,
+.hud--hearing .hud-core {
+  animation: none;
+  transform: scale(calc(1 + var(--lvl) * 0.3));
+  transition: transform calc(var(--t) / 12) linear;
 }
-.hud--speaking .hud-meter path:nth-child(3n) {
-  animation-delay: calc(var(--uit-shimmer-animation-duration) / -2);
+.hud--hearing .hud-ring-segments {
+  animation-duration: calc(var(--t) * 4);
+}
+
+/* Thinking / searching: radar sweep and faster rings. */
+.hud--thinking .hud-sweep,
+.hud--searching .hud-sweep {
+  opacity: 1;
+  animation: hud-rotate var(--t) linear infinite;
+}
+.hud--thinking .hud-ring-segments,
+.hud--searching .hud-ring-segments {
+  animation-duration: calc(var(--t) * 2);
+}
+.hud--thinking .hud-ring-dash,
+.hud--searching .hud-ring-dash {
+  animation-duration: var(--t);
+}
+.hud--searching .hud-ring-ticks {
+  animation-duration: calc(var(--t) * 4);
+}
+
+/* Speaking: the core pulses and the bars dance. */
+.hud--speaking .hud-core {
+  animation: hud-pulse calc(var(--t) / 4) ease-in-out infinite alternate;
+}
+.hud--speaking .hud-bar {
+  transition: none;
+  animation: hud-level calc(var(--t) / 4) ease-in-out infinite alternate;
+  animation-delay: calc(var(--delay) * var(--t) / 4);
 }
 
 /* Waiting for the key: everything dims. */
@@ -124,39 +200,73 @@ body {
   opacity: var(--uit-disabled-opacity);
 }
 
+/* Start-up: each ring spins in from the centre, one after another. */
+.hud--boot .hud-boot {
+  animation: hud-boot-in var(--t) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--boot) * var(--t) / 5);
+}
+.hud--boot .hud-status {
+  animation: hud-blink calc(var(--t) / 5) steps(2) infinite;
+}
+.hud--boot .hud-boot-timer {
+  animation: hud-timer calc(var(--t) * 2.2) linear both;
+}
+
 @keyframes hud-rotate {
   to {
     transform: rotate(360deg);
   }
 }
-@keyframes hud-sweep {
+@keyframes hud-breathe {
   from {
-    transform: translateX(0);
+    transform: scale(0.94);
   }
   to {
-    transform: translateX(480%);
+    transform: scale(1.06);
   }
 }
 @keyframes hud-pulse {
   from {
-    transform: scale(0.85);
+    transform: scale(0.9);
   }
   to {
-    transform: scale(1.15);
+    transform: scale(1.18);
   }
 }
 @keyframes hud-level {
   from {
-    transform: scaleY(0.3);
+    transform: scaleY(0.2);
   }
   to {
-    transform: scaleY(1);
+    transform: scaleY(calc(0.4 + var(--k) * 0.6));
+  }
+}
+@keyframes hud-boot-in {
+  from {
+    opacity: 0;
+    transform: scale(0.3) rotate(-160deg);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hud-blink {
+  to {
+    fill-opacity: 0.25;
+  }
+}
+@keyframes hud-timer {
+  to {
+    opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hud * {
+  .hud *:not(.hud-boot-timer) {
     animation: none !important;
   }
 }
-

@@ -77,7 +77,16 @@ export interface Answer {
   webProblem?: string;
   /** Short note about memory changes, e.g. "Saved: call Mum at 5". */
   memoryNote?: string;
+  /** For spoken questions: what Jarvis heard you say. */
+  heard?: string;
+  /** You said goodbye, so voice chat should end. */
+  endChat?: boolean;
+  /** The sound clip held no clear speech for Jarvis (noise, other people): say nothing. */
+  ignored?: boolean;
 }
+
+/** A question typed or dictated as text, or a spoken clip from voice chat. */
+export type Question = string | {audioWav: string};
 
 const MEMORY_RULES = [
   'You also manage a small personal memory for the user (notes, reminders, facts), listed below with ids.',
@@ -86,13 +95,18 @@ const MEMORY_RULES = [
   'Use kind "fact" for lasting facts about the user or their world (names, preferences, gear), and "note" for anything else.',
   'When the user asks you to forget or delete something, put the matching ids in "forget".',
   'Answer questions about what you remember using only the memory list.',
+  'Some user messages are audio clips from a live voice conversation. For those, write exactly what the user said in "heard".',
+  'If an audio clip has no clear speech meant for you (silence, noise, music, other people talking among themselves, or only a few unclear words), set "heard" and "reply" to empty strings and do nothing else.',
+  'Set "end_chat" to true only when the user clearly ends the conversation (for example "goodbye", "that will be all", "stop listening"), and reply with a brief farewell.',
   'Set "needs_web" to true only when answering properly needs current or live information from the internet (news, weather, scores, prices, opening hours, recent events, facts you are unsure of). Then give a short Google-style "web_query" and keep "reply" to a brief holding line.',
 ].join(' ');
 
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
+    heard: {type: 'STRING'},
     reply: {type: 'STRING'},
+    end_chat: {type: 'BOOLEAN'},
     needs_web: {type: 'BOOLEAN'},
     web_query: {type: 'STRING'},
     remember: {
@@ -168,14 +182,21 @@ function nowLine(): string {
 
 export async function ask(
   history: Turn[],
-  question: string,
+  question: Question,
   signal?: AbortSignal,
   onSearching?: () => void,
 ): Promise<Answer> {
-  const contents = [...history.slice(-8), {role: 'user' as const, text: question}].map(t => ({
-    role: t.role,
-    parts: [{text: t.text}],
-  }));
+  const spoken = typeof question !== 'string';
+  const past = history.slice(-8).map(t => ({role: t.role, parts: [{text: t.text}] as object[]}));
+  const contents = [
+    ...past,
+    {
+      role: 'user',
+      parts: spoken
+        ? [{inlineData: {mimeType: 'audio/wav', data: question.audioWav}}, {text: '(Spoken message from the user in our voice conversation.)'}]
+        : [{text: question}],
+    },
+  ];
 
   // Step 1: answer from Jarvis's own knowledge and memory, and decide if the web is needed.
   const first = await callGemini(
@@ -195,12 +216,18 @@ export async function ask(
   );
   if (first.status !== 200) throw friendlyError(first.status, first.detail);
 
-  let plan: {reply?: string; needs_web?: boolean; web_query?: string; remember?: {kind: MemoryKind; text: string; due?: string}[]; forget?: string[]};
+  let plan: {heard?: string; end_chat?: boolean; reply?: string; needs_web?: boolean; web_query?: string; remember?: {kind: MemoryKind; text: string; due?: string}[]; forget?: string[]};
   try {
     plan = JSON.parse(textOf(first.data));
   } catch {
     plan = {reply: textOf(first.data)};
   }
+
+  const heard = spoken ? plan.heard?.trim() ?? '' : question;
+  if (spoken && (!heard || !plan.reply?.trim() && !plan.needs_web)) {
+    return {text: '', sources: [], ignored: true};
+  }
+  const endChat = Boolean(plan.end_chat);
 
   // Apply memory changes.
   const notes: string[] = [];
@@ -213,18 +240,18 @@ export async function ask(
   if (!plan.needs_web) {
     const text = plan.reply?.trim();
     if (!text) throw new JarvisError('I had nothing to say to that, sir. Perhaps rephrase?');
-    return {text, sources: [], memoryNote};
+    return {text, sources: [], memoryNote, heard, endChat};
   }
 
   // Step 2: search the web with Google (grounding), then answer briefly.
   onSearching?.();
-  const query = plan.web_query?.trim() || question;
+  const query = plan.web_query?.trim() || heard;
   const second = await callGemini(
     {
       systemInstruction: {
         parts: [{text: `${PERSONA} Use Google Search to answer with current information. ${nowLine()}`}],
       },
-      contents: [...contents.slice(0, -1), {role: 'user', parts: [{text: `${question}\n(Search for: ${query})`}]}],
+      contents: [...past, {role: 'user', parts: [{text: `${heard}\n(Search for: ${query})`}]}],
       tools: [{google_search: {}}],
       generationConfig: {maxOutputTokens: 2048, temperature: 0.4},
     },
@@ -238,6 +265,8 @@ export async function ask(
       sources: [],
       webProblem: why.slice(0, 160),
       memoryNote,
+      heard,
+      endChat,
     };
   }
 
@@ -245,5 +274,5 @@ export async function ask(
   const chunks: {web?: {title?: string; uri?: string}}[] = second.data?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
   const sources = [...new Set(chunks.map(c => c.web?.title?.trim()).filter((t): t is string => Boolean(t)))].slice(0, 3);
   if (!text) throw new JarvisError('The search came back empty, sir. Perhaps rephrase?');
-  return {text, sources, memoryNote};
+  return {text, sources, memoryNote, heard, endChat};
 }
