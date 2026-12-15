@@ -13,7 +13,11 @@ body,
 
 body {
   overflow: hidden;
-  /* Lets the Neural Band's pinch-and-drag reach the hologram as a drag. */
+}
+
+/* Only while the hologram floats with its controls hidden: lets the Neural Band's
+   pinch-and-drag reach it as a drag. Never on otherwise, or pinches stop selecting buttons. */
+body.jarvis-drag {
   touch-action: none;
 }
 

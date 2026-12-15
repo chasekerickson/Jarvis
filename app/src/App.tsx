@@ -15,7 +15,7 @@ import {useJarvis} from './useJarvis';
 import {backupVoiceNote, watchBackupVoice} from './backupVoice';
 import {cloudProblem, cloudUsageSummary, hasCloudKey} from './cloudVoice';
 
-const APP_VERSION = 'v16';
+const APP_VERSION = 'v17';
 
 captureKeyFromAddress();
 

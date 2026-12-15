@@ -69,7 +69,7 @@ Voice commands keep working while the controls are hidden.
 
 ## Hand control (v16)
 
-**Neural Band (always on, in the floating view):** once the controls have faded away,
+**Neural Band (in the floating view):** once the controls have faded away (drag gestures are switched on only then, so pinches select buttons normally everywhere else),
 - **pinch and drag**: grab the hologram, sideways to spin it, up/down to tilt it
 - **swipe left / right**: turn it
 - **swipe up / down**: zoom in / out
