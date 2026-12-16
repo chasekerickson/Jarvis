@@ -1,6 +1,6 @@
 // While a hologram is showing: Jarvis says what the object is and how big it is,
 // then listens so you can steer the model by voice ("show colour", "turn it around",
-// "stop spinning", "save it", "go back"), or ask about the object.
+// "stop spinning", "save it", "add this to the scan", "go back"), or ask about the object.
 
 import {useEffect, useRef, useState, type RefObject} from 'react';
 import {startListening, MicError, type Listener} from '../listen';
@@ -15,13 +15,14 @@ export interface HologramActions {
   setMode(mode: HologramMode): void;
   save(): void;
   newScan(): void;
+  addToScan(): void;
   showScans(): void;
   handMode(on: boolean): void;
   back(): void;
 }
 
 /** Actions that leave the hologram screen: Jarvis finishes speaking before doing them. */
-const LEAVES: HologramAction[] = ['new_scan', 'show_scans', 'back'];
+const LEAVES: HologramAction[] = ['new_scan', 'add_to_scan', 'show_scans', 'back'];
 
 export function useHologramVoice({
   scanId,
@@ -116,6 +117,9 @@ export function useHologramVoice({
         break;
       case 'new_scan':
         a.newScan();
+        return false;
+      case 'add_to_scan':
+        a.addToScan();
         return false;
       case 'show_scans':
         a.showScans();

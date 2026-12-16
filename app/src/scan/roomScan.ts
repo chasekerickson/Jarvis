@@ -2,7 +2,8 @@
 // For each photo, Jarvis (Gemini) picks out the main things in it, then fal's SAM 3D builds each
 // one as a full 3D object (the AI imagines the sides you can't see) and lays them out as they
 // stand in the photo. With more than one photo, the sections are set side by side, in the order
-// they were taken, angled slightly towards you like a panorama.
+// they were taken, angled slightly towards you like a panorama. "Add this to the scan" later
+// builds one more section from a new picture and sets it on the right-hand end.
 
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -10,7 +11,7 @@ import {GLTFExporter} from 'three/examples/jsm/exporters/GLTFExporter.js';
 import {askJson} from '../brain';
 import {toBase64, type ObjectInfo} from './scanBrain';
 import {falFile, falRun, hasFalKey, toDataUrl} from './falTrellis';
-import {saveScan} from './scanStore';
+import {saveScan, updateScan, type ScanInfo} from './scanStore';
 import type {BuildScreen, Built} from './buildScan';
 
 export const MAX_ROOM_PHOTOS = 3;
@@ -146,5 +147,72 @@ export async function buildRoom(photos: Blob[], screen: BuildScreen, alive: () =
     : undefined;
   screen.status('Saving…');
   const {info, cloudNote} = await saveScan(photos[0], model, 'SAM 3D room (fal)', found);
+  return {info, model, found, cloudNote};
+}
+
+/**
+ * Sets a new section on the right-hand end of a scan, sized by Jarvis's guesses of how
+ * tall each part is, standing on the same floor and turned in slightly.
+ */
+async function appendSection(existing: Blob, section: Blob, sizeRatio: number): Promise<Blob> {
+  const loader = new GLTFLoader();
+  const scene = new THREE.Scene();
+  const old = (await loader.parseAsync(await existing.arrayBuffer(), '')).scene;
+  scene.add(old);
+  const oldBox = new THREE.Box3().setFromObject(old);
+  const oldSize = oldBox.getSize(new THREE.Vector3());
+
+  const part = (await loader.parseAsync(await section.arrayBuffer(), '')).scene;
+  const box = new THREE.Box3().setFromObject(part);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
+  part.position.set(-centre.x, -box.min.y, -centre.z); // centred, standing on y = 0
+  const holder = new THREE.Group();
+  holder.add(part);
+  const scale = (oldSize.y * Math.min(2, Math.max(0.5, sizeRatio))) / (size.y || 1);
+  holder.scale.setScalar(scale);
+  holder.rotation.y = -0.35;
+  const halfWidth = (Math.max(size.x, size.z) * scale) / 2;
+  holder.position.set(
+    oldBox.max.x + halfWidth + oldSize.x * 0.03,
+    oldBox.min.y,
+    oldBox.getCenter(new THREE.Vector3()).z + halfWidth * 0.3,
+  );
+  scene.add(holder);
+
+  const glb = await new GLTFExporter().parseAsync(scene, {binary: true});
+  if (!(glb instanceof ArrayBuffer)) throw new Error('could not add the new section');
+  return new Blob([glb], {type: 'model/gltf-binary'});
+}
+
+/** Adds one more picture to a finished scan, and saves it in place. Returns null if cancelled. */
+export async function addToRoom(
+  scan: {info: ScanInfo; model: Blob; found: ObjectInfo | null},
+  photo: Blob,
+  screen: BuildScreen,
+  alive: () => boolean,
+): Promise<Built | null> {
+  if (!hasFalKey()) {
+    throw new Error('Room scans are built by fal. Add your fal key to the Jarvis address as &3dkey=…');
+  }
+  screen.preview(URL.createObjectURL(photo), false);
+  screen.status('Picking out what is in the new part…');
+  const look = await lookAtRoom(photo, await toBase64(photo));
+  if (!alive()) return null;
+  screen.note(look.things.length ? `Found: ${look.things.map((t) => t.label).join(', ')}.` : '');
+  screen.status('Building the new part in 3D with SAM 3D on fal (a minute or two)…');
+  const section = await buildSection(photo, look);
+  if (!alive()) return null;
+  screen.status('Adding it to the scan…');
+  const was = scan.found;
+  const ratio = was?.heightIn && look.heightIn ? look.heightIn / was.heightIn : 1;
+  const model = await appendSection(scan.model, section, ratio);
+  const found: ObjectInfo = was
+    ? {...was, heightIn: Math.max(was.heightIn, look.heightIn), widthIn: was.widthIn + look.widthIn}
+    : {name: look.name, remark: look.remark, heightIn: look.heightIn, widthIn: look.widthIn, depthIn: look.depthIn};
+  screen.status('Saving…');
+  const service = /room/i.test(scan.info.service) ? scan.info.service : `${scan.info.service} + SAM 3D room (fal)`;
+  const {info, cloudNote} = await updateScan({...scan.info, service, object: found}, model);
+  if (!alive()) return null;
   return {info, model, found, cloudNote};
 }

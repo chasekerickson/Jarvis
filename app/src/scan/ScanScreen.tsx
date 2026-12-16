@@ -1,5 +1,6 @@
 // The scan screen: a full-screen live camera view to line up the shot ("scan this" or pinch Scan
 // takes it). An object scan takes one photo; a room scan takes up to 3 (then "build it").
+// "Add this to the scan" (or pinch Add) takes one more picture and adds it to the scan on screen.
 // The photos are turned into a 3D model and shown as a
 // spinning blue hologram (or in full colour). Jarvis then says what the object is and
 // roughly how big, and listens for voice commands. Also lists your earlier scans.
@@ -12,7 +13,7 @@ import {listScans, rememberObject, scanFile, type ScanInfo} from './scanStore';
 import {getHfKey} from './hfKey';
 import type {ObjectInfo} from './scanBrain';
 import {buildScan, formatElapsed, identifyQuietly} from './buildScan';
-import {useAiming} from './useAiming';
+import {afterSettling, useAiming} from './useAiming';
 import {useHologramVoice} from './useHologramVoice';
 import {ScanList, type ListedScan} from './ScanList';
 import {useFloating} from './useFloating';
@@ -22,18 +23,10 @@ import {playCue, primeAudio} from '../voice';
 import type {HologramMode} from './hologram';
 import {useHologramView} from './useHologramView';
 import {ScanDock, type Phase, type ScanKind} from './ScanDock';
-import {buildRoom, MAX_ROOM_PHOTOS} from './roomScan';
+import {addToRoom, buildRoom, MAX_ROOM_PHOTOS} from './roomScan';
+import {ShotThumb} from './ShotThumb';
+import {aimLine, screenHeading} from './scanText';
 import type {BuildScreen, Built} from './buildScan';
-
-/** What to tell the user while lining up. */
-function aimLine(ready: boolean, ears: string, kind: ScanKind, shots: number): string {
-  if (!ready) return 'Opening the camera…';
-  if (ears === 'thinking') return 'One moment…';
-  const say = ears === 'off' ? '' : ' Say “scan this”, or'; // no microphone: pinching still works
-  if (kind === 'object') return `Put the subject in the middle.${say || ' Then'} pinch Scan.`;
-  if (!shots) return `Room scan: frame a part of the room.${say || ' Then'} pinch Scan (up to ${MAX_ROOM_PHOTOS}).`;
-  return `${shots} of ${MAX_ROOM_PHOTOS} taken. Frame the next part and scan, or ${ears === 'off' ? 'pinch' : 'say “build it” or pinch'} Build.`;
-}
 
 export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: () => void}) {
   const [phase, setPhase] = useState<Phase>(start === 'new' ? 'aiming' : 'list');
@@ -54,6 +47,8 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const [kind, setKind] = useState<ScanKind>('object');
   // Room pictures taken so far (a room scan takes up to 3).
   const [shots, setShots] = useState<Blob[]>([]);
+  // Taking one more picture to add to the scan on screen; "now" takes it as soon as the camera opens.
+  const [adding, setAdding] = useState<'now' | 'framing' | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const run = useRef(0);
   // When the buttons change (e.g. the scan finishes), move the glasses' focus to the obvious next one.
@@ -91,6 +86,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
     setPhotoUrl(null);
     setKind(next);
     setShots([]);
+    setAdding(null);
     if (!getHfKey()) {
       setPhase('problem');
       setStatus('Scanning needs your free Hugging Face key first. Add #hfkey=… to the Jarvis address.');
@@ -105,6 +101,10 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
     try {
       const photo = await aim.capture();
       if (run.current !== id) return;
+      if (adding && current) {
+        const scan = {...current, found: object};
+        return void build((ui, alive) => addToRoom(scan, photo, ui, alive));
+      }
       if (kind === 'object') return void build((ui, alive) => buildScan(photo, ui, alive));
       const taken = [...shots, photo];
       setShots(taken);
@@ -128,6 +128,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       setNote(built.cloudNote);
       setObject(built.found ?? null);
       setCurrent({info: built.info, model: built.model});
+      setAdding(null);
       setMode('wire');
       setPhase('viewer');
     } catch (err) {
@@ -144,16 +145,47 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
     );
   }
 
+  /** Opens the camera to add one more picture to the scan on screen (by voice: taken at once). */
+  function addToScan(now: boolean) {
+    if (!current) return;
+    ++run.current;
+    primeAudio();
+    setNote('');
+    setPhotoUrl(null);
+    setKind('room');
+    setShots([]);
+    setAdding(now ? 'now' : 'framing');
+    setPhase('aiming');
+  }
+
+  function stopAdding() {
+    ++run.current;
+    setAdding(null);
+    setPhase('viewer');
+  }
+
   function buildShots() {
     if (shots.length) void build((ui, alive) => buildRoom(shots, ui, alive));
   }
 
-  const aim = useAiming(phase === 'aiming', kind, (action) => {
+  const aim = useAiming(phase === 'aiming', kind, Boolean(adding), (action) => {
     if (action === 'scan') void shoot();
     else if (action === 'build') buildShots();
     else if (action === 'room' || action === 'object') newScan(action);
+    else if (adding) stopAdding();
     else onClose();
   });
+  // "Add this to the scan": take the picture as soon as the camera has settled.
+  useEffect(() => {
+    if (phase !== 'aiming' || adding !== 'now' || !aim.ready) return;
+    const video = aim.videoRef.current;
+    if (!video) return;
+    return afterSettling(video, () => {
+      setAdding('framing');
+      void shoot();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, adding, aim.ready]);
   useEffect(() => {
     if (!aim.problem) return;
     setPhase('problem');
@@ -242,6 +274,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       setMode,
       save: saveFile,
       newScan,
+      addToScan: () => addToScan(true),
       showScans: () => void showList(),
       handMode: (on) => {
         if (on !== hand.on) hand.toggle();
@@ -260,16 +293,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
   // ---------- Screen ----------
 
-  const heading =
-    phase === 'viewer'
-      ? mode === 'wire'
-        ? 'HOLOGRAM'
-        : 'FULL COLOUR'
-      : phase === 'list'
-        ? 'YOUR SCANS'
-        : kind === 'room' && phase === 'aiming'
-          ? 'ROOM SCAN'
-          : 'SCAN';
+  const heading = screenHeading(phase, mode, kind, Boolean(adding));
   // The live camera and the finished model both fill the whole display.
   const full = phase === 'viewer' || phase === 'aiming';
 
@@ -323,7 +347,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               textColor={phase === 'problem' ? TextColor.PRIMARY : TextColor.SECONDARY}
             >
               {phase === 'aiming'
-                ? aimLine(aim.ready, aim.ears, kind, shots.length)
+                ? aimLine(aim.ready, aim.ears, kind, shots.length, Boolean(adding))
                 : phase === 'building' && startedAt
                   ? `${status} ${formatElapsed(Date.now() - startedAt)}`
                   : status}
@@ -354,25 +378,15 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
           onSpin={(radians) => holoRef.current?.setAngle(radians)}
           onMode={setMode}
           onSave={saveFile}
+          onAdd={() => addToScan(false)}
           onShoot={() => void shoot()}
           onBuild={buildShots}
           onKind={(next) => newScan(next)}
           onNewScan={() => newScan()}
           onList={() => void showList()}
-          onClose={onClose}
+          onClose={adding && phase !== 'building' ? stopAdding : onClose}
         />
       </div>
     </div>
   );
-}
-
-/** A small picture of a room photo already taken. */
-function ShotThumb({photo}: {photo: Blob}) {
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    const made = URL.createObjectURL(photo);
-    setUrl(made);
-    return () => URL.revokeObjectURL(made);
-  }, [photo]);
-  return url ? <img src={url} alt="" /> : null;
 }

@@ -14,19 +14,22 @@ export type AimEars = 'speaking' | 'off' | 'listening' | 'hearing' | 'thinking';
 const PROMPT = {
   object: 'Line it up in the middle, sir, and say "scan this" when ready.',
   room: 'Room scan, sir. Say "scan this" for each part of the room, up to three, then "build it".',
+  add: 'Adding to the scan, sir.',
 };
 
 export function useAiming(
   active: boolean,
   kind: 'object' | 'room',
+  /** Adding one more picture to a finished scan. */
+  adding: boolean,
   onCommand: (action: Exclude<AimAction, 'none'>) => void,
 ) {
   const [finder, setFinder] = useState<Viewfinder | null>(null);
   const [problem, setProblem] = useState<CameraError | null>(null);
   const [ears, setEars] = useState<AimEars>('off');
   const videoRef = useRef<HTMLVideoElement>(null);
-  const actions = useRef({onCommand, kind});
-  actions.current = {onCommand, kind};
+  const actions = useRef({onCommand, kind, adding});
+  actions.current = {onCommand, kind, adding};
 
   // The live camera view.
   useEffect(() => {
@@ -78,7 +81,7 @@ export function useAiming(
     };
     void (async () => {
       setEars('speaking');
-      await speak(PROMPT[actions.current.kind]);
+      await speak(PROMPT[actions.current.adding ? 'add' : actions.current.kind]);
       if (!alive) return;
       try {
         const m = await startListening({
@@ -109,5 +112,24 @@ export function useAiming(
     problem,
     ears,
     capture: () => (finder ? finder.capture() : Promise.reject(new CameraError('The camera is not ready yet.'))),
+  };
+}
+
+/** Video frames to let pass so the camera's exposure settles (about a second). */
+const SETTLE_FRAMES = 30;
+
+/** Calls back once the live view has shown enough frames to settle. Returns a cancel. */
+export function afterSettling(video: HTMLVideoElement, then: () => void): () => void {
+  let left = SETTLE_FRAMES;
+  let stopped = false;
+  const frame = () => {
+    if (stopped) return;
+    if (--left <= 0) return then();
+    if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(frame);
+    else requestAnimationFrame(frame);
+  };
+  frame();
+  return () => {
+    stopped = true;
   };
 }

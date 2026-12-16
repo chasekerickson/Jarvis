@@ -57,6 +57,12 @@ pictures, the sections are set side by side in the order taken. This needs the f
 scan to see the real cost per picture.
 Code: `app/src/scan/roomScan.ts`, `app/src/scan/ScanDock.tsx`.
 
+**Adding to a scan (v31).** While a scan is on screen, say "add this to the scan" (or "add this").
+Jarvis opens the camera and takes the picture straight away. Pinch **Add** to frame the shot first
+instead. The new part is built the same way and set on the right-hand end. It is sized from Jarvis's
+height guesses and stands on the same floor. The scan is updated in place, on this device and in the
+cloud. Each added part costs one more SAM 3D run on fal.
+
 ## 3D scans: order and flat-result check (v27–v28)
 
 Scans try, in order:

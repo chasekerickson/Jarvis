@@ -15,6 +15,7 @@ import {
   grid9PerspectiveOutline,
   microphoneFilled,
   microphoneSlashFilled,
+  plusOutline,
   wandFilled,
 } from '@wearables-ui-toolkit/icons';
 import type {HologramMode} from './hologram';
@@ -45,6 +46,8 @@ interface Props {
   onSpin: (radians: number) => void;
   onMode: (mode: HologramMode) => void;
   onSave: () => void;
+  /** Adds another picture to the scan on screen. */
+  onAdd: () => void;
   onShoot: () => void;
   onBuild: () => void;
   onKind: (kind: ScanKind) => void;
@@ -102,6 +105,9 @@ export function ScanDock(p: Props) {
         ) : null}
         {viewer ? (
           <Button title="Save" icon={arrowDownloadOutline} onClick={p.onSave} aria-label="Save the 3D file (.glb)" />
+        ) : null}
+        {viewer ? (
+          <Button title="Add" icon={plusOutline} onClick={p.onAdd} aria-label="Add another picture to this scan" />
         ) : null}
         {aiming ? (
           <Button

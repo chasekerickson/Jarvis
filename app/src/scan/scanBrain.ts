@@ -87,6 +87,7 @@ export type HologramAction =
   | 'hand_on'
   | 'hand_off'
   | 'new_scan'
+  | 'add_to_scan'
   | 'show_scans'
   | 'back'
   | 'stop_listening';
@@ -104,6 +105,7 @@ const ACTIONS: HologramAction[] = [
   'hand_on',
   'hand_off',
   'new_scan',
+  'add_to_scan',
   'show_scans',
   'back',
   'stop_listening',
@@ -130,7 +132,7 @@ export async function hologramCommand(
       `The user is looking at a 3D scan shown as a ${mode === 'wire' ? 'blue outline hologram' : 'full-colour model'} on their glasses. ${about}`,
       'The audio clip is what they just said. Choose one "action":',
       'colour (show full colour), hologram (show the blue outline), spin (start spinning), stop_spin (stop/hold it still),',
-      'turn_left, turn_right, turn_around (show the back), save (save/download the 3D file), hand_on / hand_off (start or stop hand tracking, "hand mode"), new_scan (scan something else),',
+      'turn_left, turn_right, turn_around (show the back), save (save/download the 3D file), hand_on / hand_off (start or stop hand tracking, "hand mode"), new_scan (scan something else), add_to_scan (take another picture and add it to this scan, e.g. "add this to the scan", "add this", "add that too"),',
       'show_scans (list saved scans), back (done, close, exit, go back to Jarvis), stop_listening (stop listening / mute), or none.',
       'For questions about the object (size, what it is, what it is used for), use action "none" and answer in "reply".',
       'For an action, "reply" is a very short spoken confirmation (2 to 6 words), or empty for spin and turn commands.',
@@ -157,7 +159,7 @@ export async function aimCommand(wav: string, kind: 'object' | 'room'): Promise<
   const r = await askJson<{action: string}>(
     [
       `The user is lining up their smart-glasses camera to scan ${kind === 'room' ? 'part of a room (up to 3 photos)' : 'one object'} into 3D. The audio clip is what they just said.`,
-      'Set "action" to "scan" if they are telling Jarvis to take the picture now (for example "scan this", "scan it", "scan", "take it", "go ahead", "now", "next one").',
+      'Set "action" to "scan" if they are telling Jarvis to take the picture now (for example "scan this", "scan it", "scan", "add this", "add this to the scan", "take it", "go ahead", "now", "next one").',
       'Set it to "build" if they say they are finished taking pictures (for example "build it", "that\'s it", "done", "that\'s all").',
       'Set it to "room" if they want to scan the room, area or environment, and "object" if they want to scan a single object instead.',
       'Set it to "back" if they want to cancel or go back. Otherwise "none", including noise, silence or other people talking.',
