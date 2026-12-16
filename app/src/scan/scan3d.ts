@@ -46,6 +46,13 @@ function firstOf(data: unknown, index: number): FileOut | null {
   return item && typeof item === 'object' ? item : null;
 }
 
+/** The 3D model file in a reply, wherever the service put it (services reshuffle their outputs). */
+function modelIn(data: unknown, usual: number): FileOut | null {
+  const items = Array.isArray(data) ? data.map((_, i) => firstOf(data, i)) : [];
+  const isModel = (f: FileOut | null) => /\.(glb|gltf|obj)(\?|$)/i.test(String(f?.url ?? ''));
+  return items.find(isModel) ?? firstOf(data, usual);
+}
+
 async function fetchModel(file: FileOut | null, key: string): Promise<Blob> {
   const url = file?.url;
   if (!url) throw new Error('the service sent no model file');
@@ -76,7 +83,7 @@ const SERVICES: Service[] = [
         mesh_simplify: 0.95,
         texture_size: 1024,
       });
-      return fetchModel(firstOf(out.data, 1), key);
+      return fetchModel(modelIn(out.data, 1), key);
     },
   },
   {
@@ -97,7 +104,7 @@ const SERVICES: Service[] = [
       }
       status('Building the 3D shape (usually under a minute)…');
       const out = await press('Run');
-      return fetchModel(firstOf(out.data, 4), key);
+      return fetchModel(modelIn(out.data, 2), key);
     },
   },
   {
@@ -115,7 +122,7 @@ const SERVICES: Service[] = [
         decimation_target: 100000,
         texture_size: 1024,
       });
-      return fetchModel(firstOf(out.data, 0), key);
+      return fetchModel(modelIn(out.data, 0), key);
     },
   },
 ];
