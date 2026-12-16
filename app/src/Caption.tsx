@@ -44,7 +44,7 @@ export function Caption({
     status = 'Awaiting my key, sir. Add your Gemini key to the end of this app’s address as #key=…';
   else if (chat === 'starting') status = 'Opening the microphone…';
   else if ((chat === 'thinking' || busy) && !latest)
-    status = searching ? 'Searching the web, sir…' : 'One moment, sir…';
+    status = searching ? 'Looking that up, sir…' : 'One moment, sir…';
   else if ((chat === 'listening' || chat === 'hearing') && !latest) status = 'I’m listening, sir.';
   else if (!latest && !error && !dueReminders.length) status = greeting ?? 'At your service, sir.';
   const hint = !booting && keyReady && chat === 'off' && !latest ? 'Pinch Voice chat to talk.' : '';

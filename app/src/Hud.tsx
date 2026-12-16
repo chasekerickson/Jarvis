@@ -30,7 +30,7 @@ const MODE_LABEL: Record<HudMode, string> = {
   listening: 'LISTENING',
   hearing: 'HEARING YOU',
   thinking: 'PROCESSING',
-  searching: 'SEARCHING WEB',
+  searching: 'LOOKING UP',
   speaking: 'SPEAKING',
   offline: 'AWAITING KEY',
 };

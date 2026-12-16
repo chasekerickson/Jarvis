@@ -1,6 +1,7 @@
 import {captureHfKey} from './scan/hfKey';
 import {captureFalKey} from './scan/falTrellis';
 import {captureVoiceKey} from './georgeVoice';
+import {weatherReport, WeatherError} from './weather';
 import {captureBackupVoiceChoice} from './backupVoice';
 import {addMemories, forgetMemories, memoryForPrompt, type MemoryKind} from './memory';
 
@@ -123,7 +124,8 @@ const MEMORY_RULES = [
   'Set "end_chat" to true only when the user clearly ends the conversation (for example "goodbye", "that will be all", "stop listening"), and reply with a brief farewell.',
   'Set "scan" to true when the user asks you to scan something, or to make a 3D model or hologram of what they are looking at (for example "scan this", "Jarvis, scan that", "make a hologram of this"). Then reply with a brief line such as "Scanning now, sir." and set nothing else.',
   'Set "hand_mode" to "on" or "off" when the user asks to turn hand control (hand tracking, hand mode, controlling Jarvis with their hand) on or off, with a brief reply such as "Hand control on, sir."; otherwise "none".',
-  'Set "needs_web" to true only when answering properly needs current or live information from the internet (news, weather, scores, prices, opening hours, recent events, facts you are unsure of). Then give a short Google-style "web_query" and keep "reply" to a brief holding line.',
+  'Set "weather" to true when the user asks about the weather, temperature, forecast, rain, snow, wind, sunrise or sunset. Put the place they named in "weather_place", or leave it empty for where they are now. Keep "reply" to a brief holding line, and leave "needs_web" false.',
+  'Set "needs_web" to true only when answering properly needs current or live information from the internet (news, scores, prices, opening hours, recent events, facts you are unsure of). Then give a short Google-style "web_query" and keep "reply" to a brief holding line.',
 ].join(' ');
 
 const RESPONSE_SCHEMA = {
@@ -136,6 +138,8 @@ const RESPONSE_SCHEMA = {
     hand_mode: {type: 'STRING', enum: ['on', 'off', 'none']},
     needs_web: {type: 'BOOLEAN'},
     web_query: {type: 'STRING'},
+    weather: {type: 'BOOLEAN'},
+    weather_place: {type: 'STRING'},
     remember: {
       type: 'ARRAY',
       items: {
@@ -253,7 +257,7 @@ export async function ask(
   );
   if (first.status !== 200) throw friendlyError(first.status, first.detail);
 
-  let plan: {heard?: string; end_chat?: boolean; scan?: boolean; hand_mode?: string; reply?: string; needs_web?: boolean; web_query?: string; remember?: {kind: MemoryKind; text: string; due?: string}[]; forget?: string[]};
+  let plan: {heard?: string; end_chat?: boolean; scan?: boolean; hand_mode?: string; reply?: string; needs_web?: boolean; web_query?: string; weather?: boolean; weather_place?: string; remember?: {kind: MemoryKind; text: string; due?: string}[]; forget?: string[]};
   try {
     plan = JSON.parse(textOf(first.data));
   } catch {
@@ -261,7 +265,7 @@ export async function ask(
   }
 
   const heard = spoken ? plan.heard?.trim() ?? '' : question;
-  if (spoken && (!heard || !plan.reply?.trim() && !plan.needs_web)) {
+  if (spoken && (!heard || !plan.reply?.trim() && !plan.needs_web && !plan.weather)) {
     return {text: '', sources: [], ignored: true};
   }
   const endChat = Boolean(plan.end_chat);
@@ -278,6 +282,28 @@ export async function ask(
   const removed = forgetMemories(plan.forget ?? []);
   if (removed) notes.push(`Forgot ${removed} item${removed === 1 ? '' : 's'}`);
   const memoryNote = notes.join(' · ') || undefined;
+
+  // Weather comes from a free weather service (no web search needed).
+  if (plan.weather) {
+    onSearching?.();
+    try {
+      const {report, place} = await weatherReport(plan.weather_place ?? '');
+      const answer = await callGemini(
+        {
+          systemInstruction: {parts: [{text: `${PERSONA} Answer the user's weather question using only this report. ${nowLine()}\n\n${report}`}]},
+          contents: [...past, {role: 'user', parts: [{text: heard}]}],
+          generationConfig: {maxOutputTokens: 512, temperature: 0.4},
+        },
+        signal,
+      );
+      const text = answer.status === 200 ? textOf(answer.data).trim() : '';
+      return {text: text || report.split('\n').slice(0, 2).join(' '), sources: [`Open-Meteo · ${place}`], memoryNote, heard, endChat};
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      const text = err instanceof WeatherError ? err.message : "I'm afraid the weather service isn't answering just now, sir.";
+      return {text, sources: [], memoryNote, heard, endChat};
+    }
+  }
 
   if (!plan.needs_web) {
     const text = plan.reply?.trim();

@@ -43,6 +43,15 @@ Code: `app/src/georgeVoice.ts`, `app/src/voice.ts`.
 The earlier free route, a private copy on Hugging Face, stopped working in December 2026. The
 copy can no longer be made, and hosting it now needs a paid Hugging Face account.
 
+## Weather (v34)
+
+Weather questions do not use Google web search, whose free quota kept running out. They use
+**Open-Meteo**, a free weather service that needs no key. "What's the weather?" uses where you are:
+the device location if allowed, otherwise roughly from the internet connection (ipapi.co, then
+ipwho.is). "Weather in Chicago" looks the place up by name. Jarvis answers from the live report:
+current conditions plus 4 days, in °F and mph.
+Code: `app/src/weather.ts`; the `weather` / `weather_place` fields in `app/src/brain.ts`.
+
 ## Room scans and full-screen camera (v29)
 
 While lining up a scan, the camera fills the whole display. The **Room** button, or saying
