@@ -19,11 +19,11 @@ import {ScanList, type ListedScan} from './ScanList';
 import {useFloating} from './useFloating';
 import {useHand, useHologramHands} from '../hand/useHand';
 import {ViewerCaption} from './ViewerCaption';
-import {playCue, primeAudio} from '../voice';
+import {playCue, primeAudio, speak} from '../voice';
 import type {HologramMode} from './hologram';
 import {useHologramView} from './useHologramView';
 import {ScanDock, type Phase, type ScanKind} from './ScanDock';
-import {addToRoom, buildRoom, MAX_ROOM_PHOTOS} from './roomScan';
+import {addToRoom, buildRoom, LIMIT_LINE, MAX_ROOM_PHOTOS} from './roomScan';
 import {ShotThumb} from './ShotThumb';
 import {aimLine, screenHeading} from './scanText';
 import type {BuildScreen, Built} from './buildScan';
@@ -98,6 +98,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
   async function shoot() {
     const id = run.current;
+    if (kind === 'room' && !adding && shots.length >= MAX_ROOM_PHOTOS) return void speak(LIMIT_LINE);
     try {
       const photo = await aim.capture();
       if (run.current !== id) return;
@@ -109,7 +110,6 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       const taken = [...shots, photo];
       setShots(taken);
       playCue('listen');
-      if (taken.length >= MAX_ROOM_PHOTOS) void build((ui, alive) => buildRoom(taken, ui, alive));
     } catch (err) {
       fail(err);
     }
@@ -148,6 +148,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   /** Opens the camera to add one more picture to the scan on screen (by voice: taken at once). */
   function addToScan(now: boolean) {
     if (!current) return;
+    if (!canAdd) return void speak(LIMIT_LINE);
     ++run.current;
     primeAudio();
     setNote('');
@@ -265,8 +266,10 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const hand = useHand();
   useHologramHands(phase === 'viewer', holoRef);
 
+  const canAdd = (current?.info.sections ?? 1) < MAX_ROOM_PHOTOS;
   const voice = useHologramVoice({
     scanId: phase === 'viewer' && current ? current.info.id : null,
+    limit: canAdd ? null : LIMIT_LINE,
     object,
     mode,
     holo: holoRef,

@@ -116,7 +116,7 @@ export function ScanDock(p: Props) {
             icon={cameraBadgeAIFilled}
             showLoader={!p.aimReady}
             onClick={p.onShoot}
-            aria-label={room ? `Take picture ${p.shots + 1} of up to ${p.maxShots}` : 'Take the scan now'}
+            aria-label={room ? `Take picture ${Math.min(p.shots + 1, p.maxShots)} of up to ${p.maxShots}` : 'Take the scan now'}
           />
         ) : null}
         {aiming && room && p.shots > 0 ? (

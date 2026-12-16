@@ -12,6 +12,8 @@ export function aimLine(ready: boolean, ears: string, kind: ScanKind, shots: num
   if (adding) return `Adding to the scan: frame the new part.${say || ' Then'} pinch Scan.`;
   if (kind === 'object') return `Put the subject in the middle.${say || ' Then'} pinch Scan.`;
   if (!shots) return `Room scan: frame a part of the room.${say || ' Then'} pinch Scan (up to ${MAX_ROOM_PHOTOS}).`;
+  if (shots >= MAX_ROOM_PHOTOS)
+    return `All ${MAX_ROOM_PHOTOS} taken. ${ears === 'off' ? 'Pinch' : 'Say “build it” or pinch'} Build.`;
   return `${shots} of ${MAX_ROOM_PHOTOS} taken. Frame the next part and scan, or ${ears === 'off' ? 'pinch' : 'say “build it” or pinch'} Build.`;
 }
 

@@ -11,6 +11,8 @@ export interface ScanInfo {
   service: string;
   /** What Jarvis thinks the object is, and its estimated size. */
   object?: ObjectInfo;
+  /** How many pictures a room scan was built from (missing means one). */
+  sections?: number;
 }
 
 interface StoredScan extends ScanInfo {
@@ -131,12 +133,14 @@ export async function saveScan(
   model: Blob,
   service: string,
   object?: ObjectInfo,
+  sections?: number,
 ): Promise<{info: ScanInfo; cloudNote: string}> {
   const info: ScanInfo = {
     id: `${Date.now().toString(36)}`,
     createdAt: Date.now(),
     service,
     object,
+    sections,
   };
   await putLocal({...info, photo, model});
   let cloudNote = '';
@@ -171,7 +175,7 @@ export async function listScans(): Promise<{
       ? 'Your Hugging Face key was not accepted, so only scans on this device are shown.'
       : `Could not reach your cloud scans (${text}).`;
   }
-  const scans = mine.map(({id, createdAt, service, object}) => ({id, createdAt, service, object}));
+  const scans = mine.map(({id, createdAt, service, object, sections}) => ({id, createdAt, service, object, sections}));
   return {scans: scans.sort((a, b) => b.createdAt - a.createdAt), cloudNote};
 }
 

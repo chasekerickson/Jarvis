@@ -14,7 +14,9 @@ import {falFile, falRun, hasFalKey, toDataUrl} from './falTrellis';
 import {saveScan, updateScan, type ScanInfo} from './scanStore';
 import type {BuildScreen, Built} from './buildScan';
 
+/** A room scan holds at most this many pictures, including any added later. */
 export const MAX_ROOM_PHOTOS = 3;
+export const LIMIT_LINE = `Remember, sir, we can only add ${MAX_ROOM_PHOTOS} scans.`;
 /** At most this many things are built from each photo (each one costs a little on fal). */
 const MAX_THINGS = 6;
 
@@ -146,7 +148,7 @@ export async function buildRoom(photos: Blob[], screen: BuildScreen, alive: () =
       }
     : undefined;
   screen.status('Saving…');
-  const {info, cloudNote} = await saveScan(photos[0], model, 'SAM 3D room (fal)', found);
+  const {info, cloudNote} = await saveScan(photos[0], model, 'SAM 3D room (fal)', found, photos.length);
   return {info, model, found, cloudNote};
 }
 
@@ -212,7 +214,10 @@ export async function addToRoom(
     : {name: look.name, remark: look.remark, heightIn: look.heightIn, widthIn: look.widthIn, depthIn: look.depthIn};
   screen.status('Saving…');
   const service = /room/i.test(scan.info.service) ? scan.info.service : `${scan.info.service} + SAM 3D room (fal)`;
-  const {info, cloudNote} = await updateScan({...scan.info, service, object: found}, model);
+  const {info, cloudNote} = await updateScan(
+    {...scan.info, service, object: found, sections: (scan.info.sections ?? 1) + 1},
+    model,
+  );
   if (!alive()) return null;
   return {info, model, found, cloudNote};
 }

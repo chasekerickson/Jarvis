@@ -48,7 +48,10 @@ copy can no longer be made, and hosting it now needs a paid Hugging Face account
 While lining up a scan, the camera fills the whole display. The **Room** button, or saying
 "room", switches to a room scan:
 1. Frame a part of the room and say "scan this" or pinch **Scan**. Repeat for up to 3 parts.
-2. Say "build it" or pinch **Build**. Jarvis builds automatically after the third picture.
+2. Say "build it" or pinch **Build**.
+
+A room scan holds at most 3 pictures, including any added later. Trying for a fourth makes Jarvis say
+"Remember, sir, we can only add 3 scans." (v32)
 
 For each picture, Gemini picks out the main things (up to 6). fal's **SAM 3D** then builds each
 one as a full 3D object, with the hidden sides imagined, laid out as in the photo. With 2–3
@@ -59,7 +62,7 @@ Code: `app/src/scan/roomScan.ts`, `app/src/scan/ScanDock.tsx`.
 
 **Adding to a scan (v31).** While a scan is on screen, say "add this to the scan" (or "add this").
 Jarvis opens the camera and takes the picture straight away. Pinch **Add** to frame the shot first
-instead. The new part is built the same way and set on the right-hand end. It is sized from Jarvis's
+instead. The new part is built the same way and set on the right-hand end. The total stays within the 3-picture limit. It is sized from Jarvis's
 height guesses and stands on the same floor. The scan is updated in place, on this device and in the
 cloud. Each added part costs one more SAM 3D run on fal.
 

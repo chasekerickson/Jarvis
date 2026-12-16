@@ -30,6 +30,7 @@ export function useHologramVoice({
   mode,
   holo,
   actions,
+  limit,
 }: {
   /** The scan on screen, or null when no hologram is showing. */
   scanId: string | null;
@@ -37,6 +38,8 @@ export function useHologramVoice({
   mode: HologramMode;
   holo: RefObject<Hologram | null>;
   actions: HologramActions;
+  /** What Jarvis says instead of adding to a scan that is already full, or null if there's room. */
+  limit: string | null;
 }) {
   const [state, setState] = useState<HoloVoiceState>('off');
   const [micOn, setMicOn] = useState(true);
@@ -45,8 +48,8 @@ export function useHologramVoice({
   const session = useRef(0);
   const micWanted = useRef(true);
   // Always use the latest values inside callbacks that outlive a render.
-  const live = useRef({object, mode, actions});
-  live.current = {object, mode, actions};
+  const live = useRef({object, mode, actions, limit});
+  live.current = {object, mode, actions, limit};
 
   function stopMic() {
     listener.current?.stop();
@@ -138,7 +141,9 @@ export function useHologramVoice({
     listener.current?.pause();
     setState('thinking');
     try {
-      const r = await hologramCommand(wav, live.current.object, live.current.mode);
+      let r = await hologramCommand(wav, live.current.object, live.current.mode);
+      // A full room scan: Jarvis reminds you of the limit instead of opening the camera.
+      if (r.action === 'add_to_scan' && live.current.limit) r = {...r, action: 'none', reply: live.current.limit};
       if (session.current !== id) return;
       if (!r.forJarvis) return void listen(id);
       setNote('');
