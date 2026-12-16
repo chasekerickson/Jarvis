@@ -1,4 +1,5 @@
 import {captureHfKey} from './scan/hfKey';
+import {captureVoiceKey} from './georgeVoice';
 import {captureBackupVoiceChoice} from './backupVoice';
 import {addMemories, forgetMemories, memoryForPrompt, type MemoryKind} from './memory';
 
@@ -40,8 +41,8 @@ export function captureKeyFromAddress(): void {
   if (key) localStorage.setItem(KEY_STORAGE, key);
   if (model) localStorage.setItem(MODEL_STORAGE, model);
   if (voice) localStorage.setItem('jarvis.voiceName', voice);
-  // The old Google Cloud voice key is no longer used (George only): just tidy it away.
-  const voiceKey = params.has('voicekey');
+  // #voicekey=... is the DeepInfra key for George's voice. (The old Google voice key is tidied away.)
+  const voiceKey = captureVoiceKey(params);
   localStorage.removeItem('jarvis.cloudVoiceKey');
   const backupChoice = captureBackupVoiceChoice(params);
   const hfKey = captureHfKey(params);

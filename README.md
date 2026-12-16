@@ -4,14 +4,14 @@ A calm, British-butler-style AI assistant for Meta Ray-Ban Display glasses.
 Original character and design; not affiliated with any film or comic.
 
 - `app/` — the source (React + Meta's UI Toolkit for Meta Ray-Ban Display).
-- `docs/` — the built site that GitHub Pages serves at https://chasekerickson.github.io/jarvis/
+- `docs/` — the built site that GitHub Pages serves at https://chasekerickson.github.io/Jarvis/
 
 ## Your AI key
 
 The Gemini key is **never** stored in this project. Add it once to the end of the
 address you give the Meta AI app:
 
-    https://chasekerickson.github.io/jarvis/#key=YOUR_KEY
+    https://chasekerickson.github.io/Jarvis/#key=YOUR_KEY
 
 Everything after `#` stays on the glasses (browsers never send it over the internet).
 Jarvis saves it on the glasses and then removes it from the address.
@@ -28,19 +28,20 @@ out loud, then listens again. Say "goodbye" or pinch **End chat** to stop; pinch
 speech-to-text service). Code: `app/src/listen.ts` (microphone + pause detection),
 `app/src/useJarvis.ts` (conversation loop), `app/src/Hud.tsx` (animated core).
 
-## George's voice (v20, updated v23)
+## George's voice (v23)
 
-Jarvis speaks only in **George**, the British voice from the free, open-source Kokoro model.
-Online George used to run as a free private copy of Kokoro's demo in your Hugging Face account.
-As of December 2026 that no longer works for free:
-- Kokoro's demo can no longer be copied ("Cannot duplicate this repository").
-- Hugging Face now hosts Gradio voice services, even on its free basic computer, only for
-  paid PRO accounts.
+Jarvis speaks only in **George** (`bm_george`), the British voice of the open Kokoro model.
+George is made online by **DeepInfra**, which charges as you go: about $1 per million letters
+spoken, roughly 16 hours of speech. A few dollars of credit lasts a very long time, and lines
+George has said before are replayed from the device for free.
 
-Since v23 Jarvis builds George's service itself (`app/src/georgeSpace.ts`) when the account
-allows it. On a free account it says so once, then uses its free voices. On a phone, that is
-George made on the device (`app/src/backupVoice.ts`); on the glasses, the built-in voice.
+Add the DeepInfra key once, at the end of the Jarvis address, as `&voicekey=…`. It is kept on
+that device only. Without a key, or when the credit runs out, Jarvis says so and uses its free
+voices: George made on a phone, or the built-in voice on the glasses.
 Code: `app/src/georgeVoice.ts`, `app/src/voice.ts`.
+
+The earlier free route, a private copy on Hugging Face, stopped working in December 2026. The
+copy can no longer be made, and hosting it now needs a paid Hugging Face account.
 
 ## Scan to 3D hologram (v13)
 

@@ -1,5 +1,5 @@
 // Jarvis's voice: George only.
-// First choice: George from Jarvis's own free copy of the Kokoro voice service (georgeVoice.ts).
+// First choice: George made online by DeepInfra (georgeVoice.ts).
 // If that is unavailable: George made on this device, when already downloaded (phones only).
 // Last resort: the browser's free built-in voice, which sounds robotic on the glasses.
 
@@ -22,7 +22,7 @@ const speakingListeners = new Set<(on: boolean) => void>();
 function setSpeaking(on: boolean) {
   if (speaking === on) return;
   speaking = on;
-  speakingListeners.forEach(l => l(on));
+  speakingListeners.forEach((l) => l(on));
 }
 // Resolves the promise returned by speak() once Jarvis has finished (or been stopped).
 let finishSpeech: (() => void) | null = null;
@@ -34,7 +34,7 @@ function endSpeech() {
 }
 function waitForSpeechEnd(): Promise<void> {
   finishSpeech?.();
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     finishSpeech = resolve;
   });
 }
@@ -49,12 +49,14 @@ export let voiceProblem = '';
 const listeners = new Set<(s: VoiceStatus) => void>();
 function setStatus(s: VoiceStatus) {
   status = s;
-  listeners.forEach(l => l(s));
+  listeners.forEach((l) => l(s));
 }
 
 export function watchVoice(onStatus: (s: VoiceStatus) => void): () => void {
   listeners.add(onStatus);
-  onStatus(status === 'checking' ? (georgeState() === 'ready' ? 'george' : builtInAvailable() ? 'built-in' : 'none') : status);
+  onStatus(
+    status === 'checking' ? (georgeState() === 'ready' ? 'george' : builtInAvailable() ? 'built-in' : 'none') : status,
+  );
   return () => listeners.delete(onStatus);
 }
 
@@ -67,11 +69,11 @@ function builtInAvailable(): boolean {
 function pickBuiltInVoice(): SpeechSynthesisVoice | null {
   if (!builtInAvailable()) return null;
   const voices = window.speechSynthesis.getVoices();
-  const british = voices.filter(v => v.lang?.toLowerCase().replace('_', '-').startsWith('en-gb'));
+  const british = voices.filter((v) => v.lang?.toLowerCase().replace('_', '-').startsWith('en-gb'));
   return (
-    british.find(v => /daniel|arthur|george|oliver|male|ryan|thomas/i.test(v.name)) ??
+    british.find((v) => /daniel|arthur|george|oliver|male|ryan|thomas/i.test(v.name)) ??
     british[0] ??
-    voices.find(v => v.lang?.toLowerCase().startsWith('en')) ??
+    voices.find((v) => v.lang?.toLowerCase().startsWith('en')) ??
     null
   );
 }
@@ -222,7 +224,7 @@ function measureVoice() {
       const boosted = peak * (1 + (b / BANDS) * 0.6);
       bands.push(Math.min(1, Math.max(0, (boosted - 80) / 160)));
     }
-    shapeListeners.forEach(l => l({level, bands}));
+    shapeListeners.forEach((l) => l({level, bands}));
     shapeFrame = requestAnimationFrame(tick);
   };
   shapeFrame = requestAnimationFrame(tick);
@@ -230,7 +232,7 @@ function measureVoice() {
 
 function stopMeasuring() {
   cancelAnimationFrame(shapeFrame);
-  if (analyser) shapeListeners.forEach(l => l(null));
+  if (analyser) shapeListeners.forEach((l) => l(null));
   analyser = null;
 }
 
@@ -263,7 +265,11 @@ function play(buffer: AudioBuffer): Promise<void> {
 // ---------- Public ----------
 
 /** Plays the clips in order as each becomes ready. Returns the index of the first one that failed (or -1). */
-async function playInTurn(pending: Promise<VoiceClip | null>[], job: AbortController, as: VoiceStatus): Promise<number> {
+async function playInTurn(
+  pending: Promise<VoiceClip | null>[],
+  job: AbortController,
+  as: VoiceStatus,
+): Promise<number> {
   for (let i = 0; i < pending.length; i++) {
     const clip = await pending[i];
     if (inflight !== job) return -1; // stopped meanwhile
@@ -295,11 +301,10 @@ export async function speak(text: string): Promise<void> {
 
   // George, sentence by sentence: each plays as soon as it's ready while the next is made.
   const ctx = audioCtx;
-  // Right after start-up George's status is still being checked: give it a moment.
-  const ready = await georgeReady(5000);
+  const ready = await georgeReady();
   if (inflight !== job) return;
   if (ctx && ready) {
-    const pending = parts.map(part => georgeLine(part, ctx, job.signal));
+    const pending = parts.map((part) => georgeLine(part, ctx, job.signal));
     const failedAt = await playInTurn(pending, job, 'george');
     if (inflight !== job) return;
     if (failedAt < 0) {
