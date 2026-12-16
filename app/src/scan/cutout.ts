@@ -8,8 +8,11 @@ import {askGeminiText} from '../brain';
 import {toBase64} from './scanBrain';
 import {cleanMask} from './maskClean';
 
-/** Only the Gemini 2.5 models can trace outlines. */
-const OUTLINE_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+/**
+ * The Gemini 2.5 models that traced exact outlines were retired; the current fast
+ * models give the subject's box, so the photo is usually cropped to it instead.
+ */
+const OUTLINE_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
 const WAIT_MS = 45000;
 /** Room left around the subject, as a share of its size. */
 const MARGIN = 0.08;
@@ -142,7 +145,7 @@ async function traceWith(photo: Blob, model: string, signal: AbortSignal): Promi
           parts: [{inlineData: {mimeType: photo.type || 'image/jpeg', data: await toBase64(photo)}}, {text: ASK}],
         },
       ],
-      generationConfig: {responseMimeType: 'application/json', thinkingConfig: {thinkingBudget: 0}},
+      generationConfig: {responseMimeType: 'application/json'},
     },
     [model],
     signal,

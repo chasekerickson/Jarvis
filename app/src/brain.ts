@@ -10,10 +10,16 @@ import {addMemories, forgetMemories, memoryForPrompt, type MemoryKind} from './m
 // kept in this device's local storage.
 
 const KEY_STORAGE = 'jarvis.apiKey';
-const MODEL_STORAGE = 'jarvis.model';
+// Only set by an explicit #model= in the address. (The old 'jarvis.model' remembered
+// whichever model last worked, which kept Jarvis stuck on a slow one; it is cleared.)
+const MODEL_STORAGE = 'jarvis.modelChoice';
+localStorage.removeItem('jarvis.model');
 
-// Tried in order. "gemini-flash-latest" is Google's always-current alias.
-const DEFAULT_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+// Tried in order, fastest first. Flash-Lite answers in about a second; the full
+// Flash model is smarter but often takes 6 seconds or more, and is kept as a backup.
+const DEFAULT_MODELS = ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+/** A model that hasn't answered by then is skipped for the next one. */
+const MODEL_WAIT_MS = 12000;
 
 const PERSONA = [
   'You are Jarvis, a personal AI assistant shown on smart glasses and heard through small speakers.',
@@ -70,7 +76,7 @@ function friendlyError(status: number, detail: string): JarvisError {
       "I'm afraid we've reached Google's free limit for the moment, sir. Do try again in a minute.",
     );
   }
-  if (status === 503 || status === 500) {
+  if (status === 503 || status === 500 || status === 504) {
     return new JarvisError("Google's AI is very busy at the moment, sir. Do try again in a minute.");
   }
   if (status === 400 && /api key/i.test(detail)) {
@@ -159,20 +165,28 @@ async function callGemini(body: object, signal?: AbortSignal, onlyModels?: strin
   let last: {data: any; status: number; detail: string} = {data: null, status: 0, detail: ''};
   for (const model of models) {
     let response: Response;
+    const slow = new AbortController();
+    const stopSlow = () => slow.abort();
+    signal?.addEventListener('abort', stopSlow);
+    const timer = window.setTimeout(stopSlow, MODEL_WAIT_MS);
     try {
       response = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
-        signal,
+        signal: slow.signal,
         headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
         body: JSON.stringify(body),
       });
+      if (response.ok) return {data: await response.json(), status: 200, detail: ''};
     } catch (err) {
       if (signal?.aborted) throw err;
+      if (slow.signal.aborted) {
+        last = {data: null, status: 504, detail: 'took too long'};
+        continue; // too slow: try the next model
+      }
       throw new JarvisError("I can't reach the internet just now, sir.");
-    }
-    if (response.ok) {
-      if (!onlyModels) localStorage.setItem(MODEL_STORAGE, model); // remember the model that works
-      return {data: await response.json(), status: 200, detail: ''};
+    } finally {
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', stopSlow);
     }
     let detail = '';
     try {
