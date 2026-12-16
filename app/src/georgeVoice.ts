@@ -72,13 +72,14 @@ export async function georgeSays(text: string, ctx: AudioContext, signal: AbortS
     body: JSON.stringify({text, preset_voice: [VOICE], output_format: 'mp3', speed: 1}),
     signal,
   });
-  if (res.status === 401 || res.status === 403) {
-    setState('failed', 'George: DeepInfra did not accept your voice key.');
-    throw new Error('DeepInfra did not accept the key');
-  }
-  if (res.status === 402) {
-    setState('failed', 'George: your DeepInfra credit has run out. Add a little more on deepinfra.com.');
-    throw new Error('DeepInfra credit has run out');
+  if (res.status === 401 || res.status === 402 || res.status === 403) {
+    const said: unknown = await res
+      .json()
+      .then((j) => j?.detail)
+      .catch(() => '');
+    const reason = typeof said === 'string' && said ? said : `error ${res.status}`;
+    setState('failed', `George: DeepInfra said "${reason}" (${res.status}).`);
+    throw new Error(`DeepInfra: ${reason}`);
   }
   if (!res.ok) throw new Error(`DeepInfra said error ${res.status}`);
   const audio: unknown = (await res.json())?.audio;
