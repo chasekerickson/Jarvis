@@ -28,17 +28,19 @@ out loud, then listens again. Say "goodbye" or pinch **End chat** to stop; pinch
 speech-to-text service). Code: `app/src/listen.ts` (microphone + pause detection),
 `app/src/useJarvis.ts` (conversation loop), `app/src/Hud.tsx` (animated core).
 
-## George's voice (v20)
+## George's voice (v20, updated v23)
 
 Jarvis speaks only in **George**, the British voice from the free, open-source Kokoro model.
-Kokoro's official online service is closed to apps, but it is built so anyone can make a free
-copy. On first start Jarvis uses your Hugging Face key (it needs **Write** access) to make a copy
-in your account, `jarvis-george-voice`, on Hugging Face's free basic computer. That doesn't
-use the GPU, so it never touches your free scan time. Setting it up takes about 5–10 minutes,
-once. A free copy sleeps after two days without use; Jarvis wakes it on start-up (about a
-minute). While George isn't available, the built-in voice fills in.
-Code: `app/src/georgeVoice.ts`, `app/src/voice.ts`. On a phone, the on-device Kokoro voice
-(`app/src/backupVoice.ts`, `#backupvoice=george`) can also stand in.
+Online George used to run as a free private copy of Kokoro's demo in your Hugging Face account.
+As of December 2026 that no longer works for free:
+- Kokoro's demo can no longer be copied ("Cannot duplicate this repository").
+- Hugging Face now hosts Gradio voice services, even on its free basic computer, only for
+  paid PRO accounts.
+
+Since v23 Jarvis builds George's service itself (`app/src/georgeSpace.ts`) when the account
+allows it. On a free account it says so once, then uses its free voices. On a phone, that is
+George made on the device (`app/src/backupVoice.ts`); on the glasses, the built-in voice.
+Code: `app/src/georgeVoice.ts`, `app/src/voice.ts`.
 
 ## Scan to 3D hologram (v13)
 

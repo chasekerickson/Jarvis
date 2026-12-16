@@ -1,15 +1,15 @@
 // Jarvis's voice: "George", a British voice from the free Kokoro voice model.
-// Kokoro's official online service is closed to apps, but its maker set it up so anyone can
-// make their own free copy. Jarvis does that once, in your Hugging Face account, using your
-// Hugging Face key: a private copy on Hugging Face's free basic computer (not the GPU, so it
-// never touches your free scan time). After that, Jarvis just asks it for each line.
-// A free copy goes to sleep after two days without use; Jarvis wakes it on start-up
-// (that takes about a minute, and the built-in voice covers in the meantime).
+// Kokoro's online demo is closed to apps and can no longer be copied, so Jarvis builds George's
+// own small voice service once, privately, in your Hugging Face account (see georgeSpace.ts),
+// on Hugging Face's free basic computer (not the GPU, so it never touches your free scan time).
+// After that, Jarvis just asks it for each line.
+// A free service goes to sleep after two days without use; Jarvis wakes it on start-up
+// (that takes about a minute, and the backup voice covers in the meantime).
 
 import {getHfKey} from './scan/hfKey';
 import type {VoiceClip} from './voiceCache';
+import {buildGeorgeSpace} from './georgeSpace';
 
-const ORIGINAL = 'hexgrad/Kokoro-TTS';
 const COPY_NAME = 'jarvis-george-voice';
 const VOICE = 'bm_george';
 /** How often to check on the copy while it is being built or woken. */
@@ -27,7 +27,7 @@ const listeners = new Set<() => void>();
 function setState(next: GeorgeState, why = '') {
   state = next;
   note = why;
-  listeners.forEach(l => l());
+  listeners.forEach((l) => l());
 }
 
 export function georgeState(): GeorgeState {
@@ -71,22 +71,8 @@ async function checkCopy(key: string): Promise<boolean> {
   }
   const res = await hub(`/api/spaces/${spaceId}/runtime`, key);
   if (res.status === 404) {
-    // First time: make Jarvis's own private copy, on the free basic computer.
-    const made = await hub(`/api/spaces/${ORIGINAL}/duplicate`, key, {
-      repository: spaceId,
-      private: true,
-      hardware: 'cpu-basic',
-    });
-    if (made.status === 401 || made.status === 403) {
-      setState(
-        'failed',
-        'George needs a Hugging Face key with "Write" access to set himself up. Make a new key with Write ticked.',
-      );
-      return true;
-    }
-    if (!made.ok && made.status !== 409) throw new Error(`could not make the copy (error ${made.status})`);
-    setState('setting-up', 'Setting up George on Hugging Face (first time only, about 5–10 minutes)…');
-    return false;
+    // First time: build George's own private voice service.
+    return setUp(key);
   }
   if (!res.ok) throw new Error(`Hugging Face said error ${res.status}`);
   const stage: unknown = (await res.json())?.stage;
@@ -99,6 +85,7 @@ async function checkCopy(key: string): Promise<boolean> {
     setState('waking', 'Waking George up (about a minute)…');
     return false;
   }
+  if (stage === 'NO_APP_FILE') return setUp(key); // an earlier set-up did not finish
   if (typeof stage === 'string' && /ERROR/.test(stage)) {
     setState('failed', `George's copy on Hugging Face reports a problem (${stage.toLowerCase()}).`);
     return true;
@@ -107,7 +94,38 @@ async function checkCopy(key: string): Promise<boolean> {
   return false;
 }
 
+/** Hugging Face's own reason for a refusal, in its words. */
+async function hfReason(res: Response): Promise<string> {
+  const said: unknown = await res
+    .json()
+    .then((j) => j?.error)
+    .catch(() => '');
+  return typeof said === 'string' && said ? said : `error ${res.status}`;
+}
+
+async function setUp(key: string): Promise<boolean> {
+  const made = await buildGeorgeSpace(spaceId, key);
+  if (made.status === 401) {
+    setState('failed', 'George: Hugging Face did not accept your key.');
+    return true;
+  }
+  if (made.status === 402) {
+    // Hugging Face now only hosts voice services like George's for paying (PRO) accounts.
+    setState('failed', 'George online needs a paid Hugging Face account now, so Jarvis uses its free voice.');
+    return true;
+  }
+  if (made.status === 403) {
+    setState('failed', `George: Hugging Face refused to set him up (${await hfReason(made)}).`);
+    return true;
+  }
+  if (!made.ok) throw new Error(`could not set George up (${await hfReason(made)})`);
+  setState('setting-up', 'Setting up George on Hugging Face (first time only, about 10 minutes)…');
+  return false;
+}
+
 let preparing = false;
+/** The key George last gave up with (no point asking Hugging Face again with the same key). */
+let gaveUpWith = '';
 
 /** Gets George ready in the background (makes or wakes the copy). Safe to call any time. */
 export function prepareGeorge(): void {
@@ -116,7 +134,7 @@ export function prepareGeorge(): void {
     setState('no-key', 'George needs your Hugging Face key (add #hfkey=… to the address).');
     return;
   }
-  if (preparing || state === 'ready') return;
+  if (preparing || state === 'ready' || (state === 'failed' && gaveUpWith === key)) return;
   preparing = true;
   setState('checking');
   const started = Date.now();
@@ -132,6 +150,7 @@ export function prepareGeorge(): void {
     }
     if (done || Date.now() - started > GIVE_UP_AFTER_MS) {
       preparing = false;
+      if (state !== 'ready') gaveUpWith = key;
       if (!done) setState('failed', 'George took too long to get ready. Jarvis will try again next time.');
       return;
     }
@@ -173,7 +192,7 @@ export function georgeReady(maxMs: number): Promise<boolean> {
   if (state === 'ready') return Promise.resolve(true);
   if (state === 'no-key' && getHfKey()) prepareGeorge(); // the key arrived after start-up
   if (state !== 'checking') return Promise.resolve(false);
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     const done = () => {
       if (state === 'checking') return;
       window.clearTimeout(timer);
