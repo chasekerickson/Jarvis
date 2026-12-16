@@ -43,12 +43,17 @@ Code: `app/src/georgeVoice.ts`, `app/src/voice.ts`.
 The earlier free route, a private copy on Hugging Face, stopped working in December 2026. The
 copy can no longer be made, and hosting it now needs a paid Hugging Face account.
 
-## Paid backup for 3D scans (v27)
+## 3D scans: order and flat-result check (v27–v28)
 
-Scans first try the free Hugging Face services. When their free daily time is used up, Jarvis
-builds the model with **TRELLIS on fal** for about 2 cents a scan, paid from prepaid fal credit.
-Add the fal key once, at the end of the Jarvis address, as `&3dkey=…`. It is kept on that device
-only. Code: `app/src/scan/falTrellis.ts`.
+Scans try, in order:
+1. Free TRELLIS on Hugging Face. It is the best at imagining the unseen back.
+2. TRELLIS on fal, if a fal key was added as `&3dkey=…`. About 2 cents a scan, from prepaid credit.
+3. The other free services: Stable Fast 3D, then TRELLIS.2.
+
+A model that comes out flat (thinnest side under 18% of the longest) is set aside and the next
+service is tried. It is only kept if nothing better comes back. Stable Fast 3D tends to make flat
+cards from dark, busy photos.
+Code: `app/src/scan/scan3d.ts`, `app/src/scan/falTrellis.ts`.
 
 ## Scan to 3D hologram (v13)
 

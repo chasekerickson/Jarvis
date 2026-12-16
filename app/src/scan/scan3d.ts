@@ -141,41 +141,78 @@ async function checkKey(key: string): Promise<void> {
   }
 }
 
-/** Returns the 3D model (a .glb file) for the picture, trying each free service in turn. */
+/**
+ * How flat a model is: its thinnest side divided by its longest (0 = a flat card, 1 = a cube).
+ * Read from the model file's own size record, without loading the model.
+ */
+export async function flatness(model: Blob): Promise<number> {
+  try {
+    const bytes = new DataView(await model.arrayBuffer());
+    const jsonLength = bytes.getUint32(12, true);
+    const json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes.buffer, 20, jsonLength)));
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const mesh of json.meshes ?? [])
+      for (const part of mesh.primitives ?? []) {
+        const acc = json.accessors?.[part.attributes?.POSITION];
+        if (!acc?.min || !acc?.max) continue;
+        for (let i = 0; i < 3; i++) {
+          lo[i] = Math.min(lo[i], acc.min[i]);
+          hi[i] = Math.max(hi[i], acc.max[i]);
+        }
+      }
+    const sides = hi.map((h, i) => h - lo[i]).filter((d) => Number.isFinite(d));
+    if (sides.length < 3) return 1;
+    return Math.min(...sides) / (Math.max(...sides) || 1);
+  } catch {
+    return 1; // can't tell: assume it's fine
+  }
+}
+
+/** Thinner than this (thinnest side under 18% of the longest) counts as a flat card, not a 3D model. */
+const TOO_FLAT = 0.18;
+
+type Attempt = {name: string; run: (picture: Blob, key: string, status: ScanStatus) => Promise<Blob>; paid?: boolean};
+
+/**
+ * Returns the 3D model (a .glb file) for the picture. Order: free TRELLIS (best at imagining
+ * the back), then TRELLIS on fal (paid, about 2 cents, if you added a fal key), then the other
+ * free services. A result that comes out flat is set aside and the next service is tried.
+ */
 export async function photoTo3d(picture: Blob, status: ScanStatus): Promise<{model: Blob; service: string}> {
   const key = getHfKey();
   if (!key) throw new Error('Scanning needs your free Hugging Face key. Add it to the app address as #hfkey=…');
   await checkKey(key);
+  const [trellis, ...others] = SERVICES;
+  const attempts: Attempt[] = [
+    trellis,
+    ...(hasFalKey() ? [{name: 'TRELLIS (fal)', run: (p: Blob) => falTrellis(p), paid: true}] : []),
+    ...others,
+  ];
   const problems: string[] = [];
   let allLimited = true;
   let hours: number | undefined;
-  for (const service of SERVICES) {
-    status(`Sending to ${service.name}…`);
+  let flatOne: {model: Blob; service: string} | null = null;
+  for (const service of attempts) {
+    status(service.paid ? 'Building with TRELLIS on fal (about 2 cents)…' : `Sending to ${service.name}…`);
     try {
-      return {
-        model: await service.run(picture, key, status),
-        service: service.name,
-      };
+      const model = await service.run(picture, key, status);
+      if ((await flatness(model)) >= TOO_FLAT) return {model, service: service.name};
+      flatOne ??= {model, service: service.name};
+      allLimited = false;
+      problems.push(`${service.name}: came out flat`);
     } catch (err) {
-      const e = friendly(service.name, err);
+      const e = service.paid
+        ? new Error(`fal: ${err instanceof Error ? err.message : String(err)}`)
+        : friendly(service.name, err);
       if (e instanceof ScanLimitReached) {
         if (e.hours !== undefined) hours = Math.min(hours ?? e.hours, e.hours);
       } else allLimited = false;
       problems.push(e.message);
     }
   }
-  // Paid backup (about 2 cents a scan), only when the free services could not do it.
-  if (hasFalKey()) {
-    status(
-      allLimited ? 'Free time used up, so building with fal (about 2 cents)…' : 'Building with fal (about 2 cents)…',
-    );
-    try {
-      return {model: await falTrellis(picture), service: 'TRELLIS (fal)'};
-    } catch (err) {
-      problems.push(`fal: ${err instanceof Error ? err.message : String(err)}`);
-      allLimited = false;
-    }
-  }
+  // Nothing better: a flat result is still better than none.
+  if (flatOne) return flatOne;
   if (allLimited) {
     const back =
       hours !== undefined && hours >= 1
