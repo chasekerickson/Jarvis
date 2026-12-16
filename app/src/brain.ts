@@ -1,4 +1,5 @@
 import {captureHfKey} from './scan/hfKey';
+import {captureFalKey} from './scan/falTrellis';
 import {captureVoiceKey} from './georgeVoice';
 import {captureBackupVoiceChoice} from './backupVoice';
 import {addMemories, forgetMemories, memoryForPrompt, type MemoryKind} from './memory';
@@ -46,7 +47,8 @@ export function captureKeyFromAddress(): void {
   localStorage.removeItem('jarvis.cloudVoiceKey');
   const backupChoice = captureBackupVoiceChoice(params);
   const hfKey = captureHfKey(params);
-  if (key || model || voice || voiceKey || backupChoice || hfKey) {
+  const falKey = captureFalKey(params);
+  if (key || model || voice || voiceKey || backupChoice || hfKey || falKey) {
     // Remove the key from the visible address so it is not left lying around.
     history.replaceState(history.state, '', window.location.pathname + window.location.search);
   }

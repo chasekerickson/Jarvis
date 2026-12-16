@@ -5,6 +5,7 @@
 // So they are tried cheapest-good-first: TRELLIS, then Stable Fast 3D, then TRELLIS.2.
 
 import {getHfKey} from './hfKey';
+import {falTrellis, hasFalKey} from './falTrellis';
 
 export class ScanLimitReached extends Error {
   /** Hours until the free time comes back, when the service said. */
@@ -161,6 +162,18 @@ export async function photoTo3d(picture: Blob, status: ScanStatus): Promise<{mod
         if (e.hours !== undefined) hours = Math.min(hours ?? e.hours, e.hours);
       } else allLimited = false;
       problems.push(e.message);
+    }
+  }
+  // Paid backup (about 2 cents a scan), only when the free services could not do it.
+  if (hasFalKey()) {
+    status(
+      allLimited ? 'Free time used up, so building with fal (about 2 cents)…' : 'Building with fal (about 2 cents)…',
+    );
+    try {
+      return {model: await falTrellis(picture), service: 'TRELLIS (fal)'};
+    } catch (err) {
+      problems.push(`fal: ${err instanceof Error ? err.message : String(err)}`);
+      allLimited = false;
     }
   }
   if (allLimited) {
