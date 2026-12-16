@@ -487,3 +487,10 @@ body.jarvis-drag {
   z-index: 1000;
   color: var(--uit-color-accent-cyan);
 }
+
+/* Shown only until Jarvis starts (or with the reason if it can't). */
+#boot {
+  margin: 0;
+  padding: var(--uit-spacing-large);
+  color: var(--uit-color-accent-cyan);
+}

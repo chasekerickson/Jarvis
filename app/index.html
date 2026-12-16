@@ -10,7 +10,24 @@
     <title>Jarvis</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><p id="boot">Starting Jarvis…</p></div>
+    <script>
+      // If Jarvis fails to start, show why on the glasses instead of a blank screen.
+      (function () {
+        function show(text) {
+          var boot = document.getElementById('boot');
+          if (boot) boot.textContent = 'Jarvis could not start: ' + text;
+        }
+        window.addEventListener('error', function (e) {
+          var t = e.target;
+          if (t && t.tagName === 'SCRIPT') show('could not load ' + t.src);
+          else if (e.message) show(e.message);
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          show(String((e.reason && e.reason.message) || e.reason));
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

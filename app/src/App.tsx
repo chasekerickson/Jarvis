@@ -19,7 +19,7 @@ import {useJarvis} from './useJarvis';
 import {backupVoiceNote, watchBackupVoice} from './backupVoice';
 import {georgeNote, prepareGeorge, watchGeorge} from './georgeVoice';
 
-const APP_VERSION = 'v34';
+const APP_VERSION = 'v35';
 
 captureKeyFromAddress();
 prepareGeorge(); // make or wake George's voice service now, so he is ready to speak
