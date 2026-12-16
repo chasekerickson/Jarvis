@@ -149,22 +149,25 @@ export async function hologramCommand(
   );
 }
 
-export type AimAction = 'scan' | 'back' | 'none';
+export type AimAction = 'scan' | 'build' | 'room' | 'object' | 'back' | 'none';
+const AIM_ACTIONS: AimAction[] = ['scan', 'build', 'room', 'object', 'back', 'none'];
 
-/** While lining up a scan: did the user just say to take it (or to cancel)? */
-export async function aimCommand(wav: string): Promise<AimAction> {
+/** While lining up a scan: did the user just say to take it, build it, switch kind, or cancel? */
+export async function aimCommand(wav: string, kind: 'object' | 'room'): Promise<AimAction> {
   const r = await askJson<{action: string}>(
     [
-      'The user is lining up their smart-glasses camera on something to scan into 3D. The audio clip is what they just said.',
-      'Set "action" to "scan" if they are telling Jarvis to take the scan now (for example "scan this", "scan it", "scan", "take it", "go ahead", "now").',
+      `The user is lining up their smart-glasses camera to scan ${kind === 'room' ? 'part of a room (up to 3 photos)' : 'one object'} into 3D. The audio clip is what they just said.`,
+      'Set "action" to "scan" if they are telling Jarvis to take the picture now (for example "scan this", "scan it", "scan", "take it", "go ahead", "now", "next one").',
+      'Set it to "build" if they say they are finished taking pictures (for example "build it", "that\'s it", "done", "that\'s all").',
+      'Set it to "room" if they want to scan the room, area or environment, and "object" if they want to scan a single object instead.',
       'Set it to "back" if they want to cancel or go back. Otherwise "none", including noise, silence or other people talking.',
     ].join(' '),
     [{inlineData: {mimeType: 'audio/wav', data: wav}}, {text: '(Spoken while aiming the camera.)'}],
     {
       type: 'OBJECT',
-      properties: {action: {type: 'STRING', enum: ['scan', 'back', 'none']}},
+      properties: {action: {type: 'STRING', enum: AIM_ACTIONS}},
       required: ['action'],
     },
   );
-  return r.action === 'scan' || r.action === 'back' ? r.action : 'none';
+  return AIM_ACTIONS.find((a) => a === r.action) ?? 'none';
 }

@@ -1,32 +1,11 @@
-// The scan screen: a live camera view to line up the shot ("scan this" or pinch Scan
-// takes it), then the photo is turned into a 3D model and shown as a
+// The scan screen: a full-screen live camera view to line up the shot ("scan this" or pinch Scan
+// takes it). An object scan takes one photo; a room scan takes up to 3 (then "build it").
+// The photos are turned into a 3D model and shown as a
 // spinning blue hologram (or in full colour). Jarvis then says what the object is and
 // roughly how big, and listens for voice commands. Also lists your earlier scans.
 
 import {useEffect, useRef, useState} from 'react';
-import {
-  Button,
-  ButtonRail,
-  IsolatedControl,
-  TextColor,
-  type ButtonHandle,
-  TextStyle,
-  TextView,
-  useBackNavigation,
-} from '@wearables-ui-toolkit/mrbd';
-import {
-  arrowClockwiseOutline,
-  arrowDownloadOutline,
-  arrowLeftOutline,
-  cameraBadgeAIFilled,
-  bookmarkStackFilled,
-  cubeFilled,
-  cubeOutline,
-  gestureIndexThumbTapRHFilled,
-  gestureIndexThumbTapRHOutline,
-  microphoneFilled,
-  microphoneSlashFilled,
-} from '@wearables-ui-toolkit/icons';
+import {TextColor, type ButtonHandle, TextStyle, TextView, useBackNavigation} from '@wearables-ui-toolkit/mrbd';
 import {CameraError} from './camera';
 import {ScanLimitReached} from './scan3d';
 import {listScans, rememberObject, scanFile, type ScanInfo} from './scanStore';
@@ -39,18 +18,21 @@ import {ScanList, type ListedScan} from './ScanList';
 import {useFloating} from './useFloating';
 import {useHand, useHologramHands} from '../hand/useHand';
 import {ViewerCaption} from './ViewerCaption';
-import {primeAudio} from '../voice';
+import {playCue, primeAudio} from '../voice';
 import type {HologramMode} from './hologram';
 import {useHologramView} from './useHologramView';
-
-type Phase = 'aiming' | 'building' | 'viewer' | 'list' | 'problem';
+import {ScanDock, type Phase, type ScanKind} from './ScanDock';
+import {buildRoom, MAX_ROOM_PHOTOS} from './roomScan';
+import type {BuildScreen, Built} from './buildScan';
 
 /** What to tell the user while lining up. */
-function aimLine(ready: boolean, ears: string): string {
+function aimLine(ready: boolean, ears: string, kind: ScanKind, shots: number): string {
   if (!ready) return 'Opening the camera…';
   if (ears === 'thinking') return 'One moment…';
-  if (ears === 'off') return 'Put the subject in the middle, then pinch Scan.'; // no microphone
-  return 'Put the subject in the middle. Say “scan this”, or pinch Scan.';
+  const say = ears === 'off' ? '' : ' Say “scan this”, or'; // no microphone: pinching still works
+  if (kind === 'object') return `Put the subject in the middle.${say || ' Then'} pinch Scan.`;
+  if (!shots) return `Room scan: frame a part of the room.${say || ' Then'} pinch Scan (up to ${MAX_ROOM_PHOTOS}).`;
+  return `${shots} of ${MAX_ROOM_PHOTOS} taken. Frame the next part and scan, or ${ears === 'off' ? 'pinch' : 'say “build it” or pinch'} Build.`;
 }
 
 export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: () => void}) {
@@ -69,6 +51,9 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const [mode, setMode] = useState<HologramMode>('wire');
   const [scans, setScans] = useState<ListedScan[] | null>(null);
   const [object, setObject] = useState<ObjectInfo | null>(null);
+  const [kind, setKind] = useState<ScanKind>('object');
+  // Room pictures taken so far (a room scan takes up to 3).
+  const [shots, setShots] = useState<Blob[]>([]);
   const hostRef = useRef<HTMLDivElement>(null);
   const run = useRef(0);
   // When the buttons change (e.g. the scan finishes), move the glasses' focus to the obvious next one.
@@ -77,11 +62,13 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   const backRef = useRef<ButtonHandle>(null);
   const micRef = useRef<ButtonHandle>(null);
   const scanRef = useRef<ButtonHandle>(null);
+  const buildRef = useRef<ButtonHandle>(null);
+  const refs = {toggle: toggleRef, newScan: newScanRef, back: backRef, mic: micRef, scan: scanRef, build: buildRef};
   useEffect(() => {
     const next = {viewer: micRef, problem: newScanRef, list: null, aiming: scanRef, building: backRef}[phase];
     const frame = requestAnimationFrame(() => next?.current?.getElement()?.focus());
     return () => cancelAnimationFrame(frame);
-  }, [phase]);
+  }, [phase, kind]);
 
   useEffect(() => {
     if (phase !== 'building') return;
@@ -97,11 +84,13 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   // ---------- Making a new scan ----------
 
   /** Opens the live camera view; nothing is taken until "scan this" or a pinch on Scan. */
-  function newScan() {
+  function newScan(next: ScanKind = kind) {
     ++run.current;
     primeAudio();
     setNote('');
     setPhotoUrl(null);
+    setKind(next);
+    setShots([]);
     if (!getHfKey()) {
       setPhase('problem');
       setStatus('Scanning needs your free Hugging Face key first. Add #hfkey=… to the Jarvis address.');
@@ -112,15 +101,29 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   }
 
   async function shoot() {
+    const id = run.current;
+    try {
+      const photo = await aim.capture();
+      if (run.current !== id) return;
+      if (kind === 'object') return void build((ui, alive) => buildScan(photo, ui, alive));
+      const taken = [...shots, photo];
+      setShots(taken);
+      playCue('listen');
+      if (taken.length >= MAX_ROOM_PHOTOS) void build((ui, alive) => buildRoom(taken, ui, alive));
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  /** Builds the model (object or room), then shows it. */
+  async function build(make: (ui: BuildScreen, alive: () => boolean) => Promise<Built | null>) {
     const id = ++run.current;
     const alive = () => run.current === id;
     try {
-      const photo = await aim.capture();
-      if (!alive()) return;
       setStartedAt(Date.now());
       setPhase('building');
       const preview = (url: string, isCut: boolean) => (setPhotoUrl(url), setCut(isCut));
-      const built = await buildScan(photo, {status: setStatus, preview, note: setNote}, alive);
+      const built = await make({status: setStatus, preview, note: setNote}, alive);
       if (!built || !alive()) return;
       setNote(built.cloudNote);
       setObject(built.found ?? null);
@@ -128,17 +131,29 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       setMode('wire');
       setPhase('viewer');
     } catch (err) {
-      if (!alive()) return;
-      setPhase('problem');
-      setStatus(
-        err instanceof CameraError || err instanceof ScanLimitReached
-          ? err.message
-          : `The scan did not work: ${err instanceof Error ? err.message : err}`,
-      );
+      if (alive()) fail(err);
     }
   }
 
-  const aim = useAiming(phase === 'aiming', () => void shoot(), onClose);
+  function fail(err: unknown) {
+    setPhase('problem');
+    setStatus(
+      err instanceof CameraError || err instanceof ScanLimitReached
+        ? err.message
+        : `The scan did not work: ${err instanceof Error ? err.message : err}`,
+    );
+  }
+
+  function buildShots() {
+    if (shots.length) void build((ui, alive) => buildRoom(shots, ui, alive));
+  }
+
+  const aim = useAiming(phase === 'aiming', kind, (action) => {
+    if (action === 'scan') void shoot();
+    else if (action === 'build') buildShots();
+    else if (action === 'room' || action === 'object') newScan(action);
+    else onClose();
+  });
   useEffect(() => {
     if (!aim.problem) return;
     setPhase('problem');
@@ -246,12 +261,20 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
   // ---------- Screen ----------
 
   const heading =
-    phase === 'viewer' ? (mode === 'wire' ? 'HOLOGRAM' : 'FULL COLOUR') : phase === 'list' ? 'YOUR SCANS' : 'SCAN';
+    phase === 'viewer'
+      ? mode === 'wire'
+        ? 'HOLOGRAM'
+        : 'FULL COLOUR'
+      : phase === 'list'
+        ? 'YOUR SCANS'
+        : kind === 'room' && phase === 'aiming'
+          ? 'ROOM SCAN'
+          : 'SCAN';
+  // The live camera and the finished model both fill the whole display.
+  const full = phase === 'viewer' || phase === 'aiming';
 
   return (
-    <div
-      className={`scan-screen${phase === 'viewer' ? ' scan-screen--viewer' : ''}${floating ? ' scan-screen--float' : ''}`}
-    >
+    <div className={`scan-screen${full ? ' scan-screen--full' : ''}${floating ? ' scan-screen--float' : ''}`}>
       <div className="scan-heading" inert={floating}>
         <TextView as="p" textStyle={TextStyle.META2_EMPHASIZED} textColor={TextColor.SECONDARY}>
           {heading}
@@ -273,7 +296,14 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
           {phase === 'aiming' ? (
             <div className="scan-aim">
               <video ref={aim.videoRef} muted playsInline aria-label="Live camera view for lining up the scan" />
-              <div className="scan-aim-mark" />
+              {kind === 'object' ? <div className="scan-aim-mark" /> : <div className="scan-aim-frame" />}
+              {shots.length ? (
+                <div className="scan-shots" aria-label={`${shots.length} room pictures taken`}>
+                  {shots.map((shot, i) => (
+                    <ShotThumb key={i} photo={shot} />
+                  ))}
+                </div>
+              ) : null}
             </div>
           ) : phase !== 'viewer' && photoUrl ? (
             <div className={cut ? 'scan-photo scan-photo--cut' : 'scan-photo'}>
@@ -293,7 +323,7 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
               textColor={phase === 'problem' ? TextColor.PRIMARY : TextColor.SECONDARY}
             >
               {phase === 'aiming'
-                ? aimLine(aim.ready, aim.ears)
+                ? aimLine(aim.ready, aim.ears, kind, shots.length)
                 : phase === 'building' && startedAt
                   ? `${status} ${formatElapsed(Date.now() - startedAt)}`
                   : status}
@@ -311,85 +341,38 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
       </div>
 
       <div className="action-dock" inert={floating}>
-        {phase === 'viewer' ? (
-          <IsolatedControl
-            icon={arrowClockwiseOutline}
-            minimumValue={0}
-            maximumValue={360}
-            defaultValue={0}
-            incrementPercentage={1 / 24}
-            onValueChanged={(deg) => holoRef.current?.setAngle((deg * Math.PI) / 180)}
-            aria-label="Spin the model: press left or right"
-          />
-        ) : null}
-        <ButtonRail>
-          {phase === 'viewer' ? (
-            <Button
-              ref={toggleRef}
-              title={mode === 'wire' ? 'Colour' : 'Hologram'}
-              icon={mode === 'wire' ? cubeFilled : cubeOutline}
-              onClick={() => setMode(mode === 'wire' ? 'color' : 'wire')}
-              aria-label={mode === 'wire' ? 'Show in full colour' : 'Show as blue hologram'}
-            />
-          ) : null}
-          {phase === 'viewer' ? (
-            <Button
-              ref={micRef}
-              title={voice.micOn ? 'Mute' : 'Talk'}
-              icon={voice.micOn ? microphoneFilled : microphoneSlashFilled}
-              showLoader={voice.state === 'thinking'}
-              onClick={voice.toggleMic}
-              aria-label={voice.micOn ? 'Stop Jarvis listening' : 'Give Jarvis voice commands'}
-            />
-          ) : null}
-          {phase === 'viewer' ? (
-            <Button
-              title={hand.on ? 'Hand on' : 'Hand'}
-              icon={hand.on ? gestureIndexThumbTapRHFilled : gestureIndexThumbTapRHOutline}
-              showLoader={hand.state === 'starting'}
-              onClick={hand.toggle}
-              aria-label={hand.on ? 'Stop hand control' : 'Control Jarvis with your hand (uses the camera)'}
-            />
-          ) : null}
-          {phase === 'viewer' ? (
-            <Button title="Save" icon={arrowDownloadOutline} onClick={saveFile} aria-label="Save the 3D file (.glb)" />
-          ) : null}
-          {phase === 'aiming' ? (
-            <Button
-              ref={scanRef}
-              title="Scan"
-              icon={cameraBadgeAIFilled}
-              showLoader={!aim.ready}
-              onClick={() => void shoot()}
-              aria-label="Take the scan now"
-            />
-          ) : null}
-          {phase === 'list' || phase === 'problem' ? (
-            <Button
-              ref={newScanRef}
-              title="New scan"
-              icon={cameraBadgeAIFilled}
-              onClick={newScan}
-              aria-label="Take a new scan"
-            />
-          ) : null}
-          {phase === 'problem' ? (
-            <Button
-              title="Scans"
-              icon={bookmarkStackFilled}
-              onClick={() => void showList()}
-              aria-label="Show your scans"
-            />
-          ) : null}
-          <Button
-            ref={backRef}
-            title={phase === 'building' ? 'Cancel' : 'Back'}
-            icon={arrowLeftOutline}
-            onClick={onClose}
-            aria-label="Back to Jarvis"
-          />
-        </ButtonRail>
+        <ScanDock
+          phase={phase}
+          refs={refs}
+          mode={mode}
+          kind={kind}
+          shots={shots.length}
+          maxShots={MAX_ROOM_PHOTOS}
+          aimReady={aim.ready}
+          mic={{on: voice.micOn, thinking: voice.state === 'thinking', toggle: voice.toggleMic}}
+          hand={{on: hand.on, starting: hand.state === 'starting', toggle: hand.toggle}}
+          onSpin={(radians) => holoRef.current?.setAngle(radians)}
+          onMode={setMode}
+          onSave={saveFile}
+          onShoot={() => void shoot()}
+          onBuild={buildShots}
+          onKind={(next) => newScan(next)}
+          onNewScan={() => newScan()}
+          onList={() => void showList()}
+          onClose={onClose}
+        />
       </div>
     </div>
   );
+}
+
+/** A small picture of a room photo already taken. */
+function ShotThumb({photo}: {photo: Blob}) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const made = URL.createObjectURL(photo);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [photo]);
+  return url ? <img src={url} alt="" /> : null;
 }

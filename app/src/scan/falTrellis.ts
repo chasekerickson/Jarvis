@@ -1,10 +1,9 @@
-// Paid backup for 3D scans: TRELLIS run by fal (about 2 cents a scan, from prepaid credit).
-// Only used when the free Hugging Face services can't build the model (usually because the
-// free daily time is used up). The fal key arrives once in the address as #3dkey=... and is
-// kept on this device only.
+// fal: paid 3D building from prepaid credit. TRELLIS (about 2 cents a scan) is the backup for
+// object scans; room scans use fal's SAM 3D (see roomScan.ts).
+// The fal key arrives once in the address as #3dkey=... and is kept on this device only.
 
 const STORAGE = 'jarvis.falKey';
-const QUEUE = 'https://queue.fal.run/fal-ai/trellis';
+const QUEUE = 'https://queue.fal.run/';
 const CHECK_EVERY_MS = 3000;
 const GIVE_UP_AFTER_MS = 6 * 60 * 1000;
 
@@ -19,7 +18,7 @@ export function hasFalKey(): boolean {
   return Boolean(localStorage.getItem(STORAGE));
 }
 
-function toDataUrl(picture: Blob): Promise<string> {
+export function toDataUrl(picture: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -39,17 +38,21 @@ async function falReason(res: Response): Promise<string> {
   return text ? `fal said "${text.slice(0, 120)}"` : `fal said error ${res.status}`;
 }
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
 const wait = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-/** Builds the 3D model (a .glb file) with fal's TRELLIS. */
-export async function falTrellis(picture: Blob): Promise<Blob> {
+/** Runs a fal model (e.g. "fal-ai/trellis") and returns its answer. */
+export async function falRun(model: string, input: object): Promise<Record<string, unknown>> {
   const key = localStorage.getItem(STORAGE)?.replace(/\s+/g, '');
   if (!key) throw new Error('no fal key');
   const auth = {Authorization: `Key ${key}`};
-  const sent = await fetch(QUEUE, {
+  const sent = await fetch(QUEUE + model, {
     method: 'POST',
     headers: {...auth, 'Content-Type': 'application/json'},
-    body: JSON.stringify({image_url: await toDataUrl(picture), mesh_simplify: 0.95}),
+    body: JSON.stringify(input),
   });
   if (!sent.ok) throw new Error(await falReason(sent));
   const job: unknown = await sent.json();
@@ -66,12 +69,24 @@ export async function falTrellis(picture: Blob): Promise<Blob> {
     if (status === 'COMPLETED') break;
     if (Date.now() - started > GIVE_UP_AFTER_MS) throw new Error('fal took too long');
   }
-
   const result = await fetch(resultUrl, {headers: auth});
   if (!result.ok) throw new Error(await falReason(result));
-  const url: unknown = (await result.json())?.model_mesh?.url;
+  const answer: unknown = await result.json();
+  if (!isRecord(answer)) throw new Error('fal sent an empty answer');
+  return answer;
+}
+
+/** Downloads a file fal made (given as {url} or a plain link). */
+export async function falFile(file: unknown): Promise<Blob> {
+  const url = typeof file === 'string' ? file : file && typeof file === 'object' && 'url' in file ? file.url : '';
   if (typeof url !== 'string' || !url) throw new Error('fal sent no model file');
-  const model = await fetch(url);
-  if (!model.ok) throw new Error(`could not download the model from fal (error ${model.status})`);
-  return model.blob();
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`could not download the model from fal (error ${res.status})`);
+  return res.blob();
+}
+
+/** Builds the 3D model (a .glb file) of one object with fal's TRELLIS. */
+export async function falTrellis(picture: Blob): Promise<Blob> {
+  const answer = await falRun('fal-ai/trellis', {image_url: await toDataUrl(picture), mesh_simplify: 0.95});
+  return falFile(answer.model_mesh);
 }

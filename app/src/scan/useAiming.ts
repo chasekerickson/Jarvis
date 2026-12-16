@@ -1,24 +1,32 @@
-// Lining up a scan: the camera shows a live view with a centre mark, and nothing is
-// taken until you say "scan this" (or pinch Scan). Saying "cancel" or "go back" leaves.
+// Lining up a scan: the camera fills the screen with a live view, and nothing is
+// taken until you say "scan this" (or pinch Scan). For a room scan, up to 3 pictures are
+// taken this way, then "build it" (or pinch Build). Saying "cancel" or "go back" leaves.
 
 import {useEffect, useRef, useState} from 'react';
 import {startListening, type Listener} from '../listen';
 import {playCue, speak, stopSpeaking} from '../voice';
 import {CameraError, openViewfinder, type Viewfinder} from './camera';
-import {aimCommand} from './scanBrain';
+import {aimCommand, type AimAction} from './scanBrain';
 import {borrowCamera} from '../hand/handControl';
 
 export type AimEars = 'speaking' | 'off' | 'listening' | 'hearing' | 'thinking';
 
-const PROMPT = 'Line it up in the middle, sir, and say "scan this" when ready.';
+const PROMPT = {
+  object: 'Line it up in the middle, sir, and say "scan this" when ready.',
+  room: 'Room scan, sir. Say "scan this" for each part of the room, up to three, then "build it".',
+};
 
-export function useAiming(active: boolean, onScan: () => void, onBack: () => void) {
+export function useAiming(
+  active: boolean,
+  kind: 'object' | 'room',
+  onCommand: (action: Exclude<AimAction, 'none'>) => void,
+) {
   const [finder, setFinder] = useState<Viewfinder | null>(null);
   const [problem, setProblem] = useState<CameraError | null>(null);
   const [ears, setEars] = useState<AimEars>('off');
   const videoRef = useRef<HTMLVideoElement>(null);
-  const actions = useRef({onScan, onBack});
-  actions.current = {onScan, onBack};
+  const actions = useRef({onCommand, kind});
+  actions.current = {onCommand, kind};
 
   // The live camera view.
   useEffect(() => {
@@ -60,16 +68,17 @@ export function useAiming(active: boolean, onScan: () => void, onBack: () => voi
     const heard = async (wav: string) => {
       mic?.pause();
       setEars('thinking');
-      const action = await aimCommand(wav).catch(() => 'none' as const);
+      const action = await aimCommand(wav, actions.current.kind).catch(() => 'none' as const);
       if (!alive) return;
-      if (action === 'scan') return actions.current.onScan();
-      if (action === 'back') return actions.current.onBack();
+      if (action !== 'none') actions.current.onCommand(action);
+      // Taking a room picture (or switching kind) keeps listening; other commands leave this view.
+      if (action === 'back' || action === 'build' || (action === 'scan' && actions.current.kind === 'object')) return;
       setEars('listening');
       mic?.resume();
     };
     void (async () => {
       setEars('speaking');
-      await speak(PROMPT);
+      await speak(PROMPT[actions.current.kind]);
       if (!alive) return;
       try {
         const m = await startListening({

@@ -43,6 +43,20 @@ Code: `app/src/georgeVoice.ts`, `app/src/voice.ts`.
 The earlier free route, a private copy on Hugging Face, stopped working in December 2026. The
 copy can no longer be made, and hosting it now needs a paid Hugging Face account.
 
+## Room scans and full-screen camera (v29)
+
+While lining up a scan, the camera fills the whole display. The **Room** button, or saying
+"room", switches to a room scan:
+1. Frame a part of the room and say "scan this" or pinch **Scan**. Repeat for up to 3 parts.
+2. Say "build it" or pinch **Build**. Jarvis builds automatically after the third picture.
+
+For each picture, Gemini picks out the main things (up to 6). fal's **SAM 3D** then builds each
+one as a full 3D object, with the hidden sides imagined, laid out as in the photo. With 2–3
+pictures, the sections are set side by side in the order taken. This needs the fal key
+(`&3dkey=…`). The cost is about 2 cents per fal "unit"; check the fal balance after the first room
+scan to see the real cost per picture.
+Code: `app/src/scan/roomScan.ts`, `app/src/scan/ScanDock.tsx`.
+
 ## 3D scans: order and flat-result check (v27–v28)
 
 Scans try, in order:

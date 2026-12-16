@@ -364,6 +364,39 @@ body.jarvis-drag {
   border-radius: var(--uit-corner-radius-full);
   box-shadow: 0 0 var(--uit-spacing-medium) var(--uit-color-accent-cyan);
 }
+/* Lining up fills the whole display: the camera view runs edge to edge, fading out only at
+   the very edges, with the labels and buttons laid over it. */
+.scan-screen--full .scan-aim {
+  inline-size: 100%;
+  max-inline-size: none;
+  aspect-ratio: auto;
+  mask-image: radial-gradient(farthest-corner, #000 62%, transparent);
+}
+/* Room scans: a wide frame instead of the centre ring. */
+.scan-aim-frame {
+  position: absolute;
+  inset: 18% 8%;
+  border: calc(var(--uit-spacing-2xs) / 2) solid var(--uit-color-accent-cyan);
+  border-radius: var(--uit-corner-radius-large);
+  box-shadow: 0 0 var(--uit-spacing-medium) var(--uit-color-accent-cyan);
+  opacity: 0.8;
+}
+/* The room pictures taken so far, in a row near the top. */
+.scan-shots {
+  position: absolute;
+  inset-block-start: 12%;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  gap: var(--uit-spacing-xsmall);
+}
+.scan-shots img {
+  inline-size: 14%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border: calc(var(--uit-spacing-2xs) / 2) solid var(--uit-color-accent-cyan);
+  border-radius: var(--uit-corner-radius-small);
+}
 /* A cut-out subject has no background of its own, so it needs no soft frame. */
 .scan-photo--cut {
   mask-image: none;
@@ -409,30 +442,30 @@ body.jarvis-drag {
   padding-inline: var(--uit-spacing-large);
 }
 
-/* Hologram view: the model fills the whole display; the labels and controls sit on top
+/* Hologram view and lining up a scan: the model (or the live camera) fills the whole display; the labels and controls sit on top
    of it and fade away so the hologram floats on its own. */
 .scan-screen > * {
   grid-column: 1;
 }
-.scan-screen--viewer .scan-heading,
-.scan-screen--viewer .caption,
-.scan-screen--viewer .action-dock {
+.scan-screen--full .scan-heading,
+.scan-screen--full .caption,
+.scan-screen--full .action-dock {
   position: relative;
   z-index: 1;
   transition: opacity calc(var(--t) * 0.4) ease;
   min-inline-size: 0;
 }
-.scan-screen--viewer .scan-heading {
+.scan-screen--full .scan-heading {
   grid-row: 1;
 }
-.scan-screen--viewer .caption {
+.scan-screen--full .caption {
   grid-row: 3;
 }
-.scan-screen--viewer .action-dock {
+.scan-screen--full .action-dock {
   grid-row: 4;
   min-inline-size: 0;
 }
-.scan-screen--viewer .scan-window {
+.scan-screen--full .scan-window {
   grid-row: 1 / -1;
   padding-inline: 0;
 }

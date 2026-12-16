@@ -13,7 +13,9 @@ export function formatElapsed(ms: number): string {
 
 /** Asks Jarvis what the object is, but never lets that hold up or break the scan. */
 export function identifyQuietly(photo: Blob): Promise<ObjectInfo | undefined> {
-  return identifyObject(photo).catch(() => undefined);
+  return identifyObject(photo)
+    .then((o) => (o && typeof o.name === 'string' && o.name ? o : undefined))
+    .catch(() => undefined);
 }
 
 export interface BuildScreen {
