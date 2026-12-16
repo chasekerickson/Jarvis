@@ -196,9 +196,13 @@ export async function rememberObject(id: string, object: ObjectInfo): Promise<vo
   if (stored) await putLocal({...stored, object});
 }
 
-/** Replaces a scan's 3D model (after more was added to it), here and in the cloud. */
-export async function updateScan(info: ScanInfo, model: Blob): Promise<{info: ScanInfo; cloudNote: string}> {
-  const photo = (await scanFile(info.id, 'photo')) ?? new Blob();
+/** Replaces a scan's 3D model and picture (after more was added to it), here and in the cloud. */
+export async function updateScan(
+  info: ScanInfo,
+  model: Blob,
+  picture?: Blob,
+): Promise<{info: ScanInfo; cloudNote: string}> {
+  const photo = picture ?? (await scanFile(info.id, 'photo')) ?? new Blob();
   await putLocal({...info, photo, model});
   let cloudNote = '';
   try {

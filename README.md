@@ -53,17 +53,16 @@ While lining up a scan, the camera fills the whole display. The **Room** button,
 A room scan holds at most 3 pictures, including any added later. Trying for a fourth makes Jarvis say
 "Remember, sir, we can only add 3 scans." (v32)
 
-For each picture, Gemini picks out the main things (up to 6). fal's **SAM 3D** then builds each
-one as a full 3D object, with the hidden sides imagined, laid out as in the photo. With 2–3
-pictures, the sections are set side by side in the order taken. This needs the fal key
-(`&3dkey=…`). The cost is about 2 cents per fal "unit"; check the fal balance after the first room
-scan to see the real cost per picture.
-Code: `app/src/scan/roomScan.ts`, `app/src/scan/ScanDock.tsx`.
+**One scene, not separate pieces (v33).** With 2–3 pictures, an AI image editor on fal (Nano
+Banana 3, with Nano Banana Lite as backup) first blends them into one wide panoramic picture. If both
+fail, the photos are set side by side. Gemini then picks out the main things (up to 8), and fal's
+**SAM 3D** builds them all in a single run, with the hidden sides imagined, laid out as in the room.
+This needs the fal key (`&3dkey=…`). The cost is a few cents for the blend plus the SAM 3D run.
+Code: `app/src/scan/roomScan.ts`, `app/src/scan/panorama.ts`, `app/src/scan/ScanDock.tsx`.
 
 **Adding to a scan (v31).** While a scan is on screen, say "add this to the scan" (or "add this").
 Jarvis opens the camera and takes the picture straight away. Pinch **Add** to frame the shot first
-instead. The new part is built the same way and set on the right-hand end. The total stays within the 3-picture limit. It is sized from Jarvis's
-height guesses and stands on the same floor. The scan is updated in place, on this device and in the
+instead. The new picture is blended onto the right of the scan's panorama, and the whole room is rebuilt as one scene. The total stays within the 3-picture limit. The scan is updated in place, on this device and in the
 cloud. Each added part costs one more SAM 3D run on fal.
 
 ## 3D scans: order and flat-result check (v27–v28)
