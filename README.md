@@ -62,19 +62,20 @@ While lining up a scan, the camera fills the whole display. The **Room** button,
 A room scan holds at most 3 pictures, including any added later. Trying for a fourth makes Jarvis say
 "Remember, sir, we can only add 3 scans." (v32)
 
-**One scene, not separate pieces (v33).** With 2–3 pictures, an AI image editor on fal (Nano
-Banana 3, with Nano Banana Lite as backup) first blends them into one wide panoramic picture. If both
-fail, the photos are set side by side. Gemini then picks out the main things (up to 8), and fal's
-**SAM 3D** builds them all in a single run, with the hidden sides imagined, laid out as in the room.
-This needs the fal key (`&3dkey=…`). The cost is a few cents for the blend plus the SAM 3D run.
-If Google is too busy to pick things out (after a second round of tries), SAM 3D finds the
-furniture on its own (prompt "furniture"), so the scan still completes. (v36)
-Code: `app/src/scan/roomScan.ts`, `app/src/scan/panorama.ts`, `app/src/scan/ScanDock.tsx`.
+**A whole 3D environment (v37).** With 2–3 pictures, an AI image editor on fal (Nano Banana 3,
+with Nano Banana Lite as backup) first blends them into one wide panoramic picture. If both fail,
+the photos are set side by side. **MoGe-3** on fal (MoGe-2 as backup) then turns that picture into
+one textured 3D mesh of the whole place: walls, floor, furniture and background, nothing cut out.
+It covers the side you photographed; the far side is not imagined. The picture is shrunk to 768 px
+first, to keep the mesh light. Gemini names the room and guesses its size alongside; if Google is
+busy, the room is still built. Room models start still and facing you. This needs the fal key
+(`&3dkey=…`); the cost is about 2 cents for MoGe plus a few cents for the blend.
+Code: `app/src/scan/roomScan.ts`, `app/src/scan/panorama.ts`, `app/src/scan/environment.ts`, `app/src/scan/ScanDock.tsx`.
 
 **Adding to a scan (v31).** While a scan is on screen, say "add this to the scan" (or "add this").
 Jarvis opens the camera and takes the picture straight away. Pinch **Add** to frame the shot first
 instead. The new picture is blended onto the right of the scan's panorama, and the whole room is rebuilt as one scene. The total stays within the 3-picture limit. The scan is updated in place, on this device and in the
-cloud. Each added part costs one more SAM 3D run on fal.
+cloud. Each added part costs one more blend and MoGe run on fal.
 
 ## 3D scans: order and flat-result check (v27–v28)
 

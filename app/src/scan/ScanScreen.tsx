@@ -248,10 +248,9 @@ export function ScanScreen({start, onClose}: {start: 'new' | 'list'; onClose: ()
 
   // ---------- The hologram ----------
 
-  const holoRef = useHologramView(phase === 'viewer' && current ? current.model : null, hostRef, mode, (message) => {
-    setPhase('problem');
-    setStatus(message);
-  });
+  const fail3d = (message: string) => (setPhase('problem'), setStatus(message));
+  const isRoom = /room/i.test(current?.info.service ?? '');
+  const holoRef = useHologramView(phase === 'viewer' && current ? current.model : null, hostRef, mode, fail3d, isRoom);
 
   // After a few quiet seconds, only the hologram is left, floating in view.
   const floating = useFloating(phase === 'viewer', {

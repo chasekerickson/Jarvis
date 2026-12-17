@@ -8,6 +8,8 @@ export function useHologramView(
   hostRef: RefObject<HTMLDivElement | null>,
   mode: HologramMode,
   onError: (message: string) => void,
+  /** Start still and facing the front (a room environment is only built from the side you saw). */
+  still = false,
 ): RefObject<Hologram | null> {
   const holoRef = useRef<Hologram | null>(null);
   const report = useRef(onError);
@@ -24,6 +26,10 @@ export function useHologramView(
         if (cancelled) return h.dispose();
         holo = h;
         holoRef.current = h;
+        if (still) {
+          h.setSpinning(false);
+          h.setAngle(0);
+        }
       })
       .catch((err) => report.current(`Could not show the model: ${err instanceof Error ? err.message : err}`));
     return () => {
@@ -31,6 +37,7 @@ export function useHologramView(
       holo?.dispose();
       holoRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, hostRef]);
 
   useEffect(() => holoRef.current?.setMode(mode), [mode]);

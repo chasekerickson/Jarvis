@@ -1,5 +1,5 @@
 // fal: paid 3D building from prepaid credit. TRELLIS (about 2 cents a scan) is the backup for
-// object scans; room scans use fal's SAM 3D (see roomScan.ts).
+// object scans; room scans use fal's MoGe (see environment.ts).
 // The fal key arrives once in the address as #3dkey=... and is kept on this device only.
 
 const STORAGE = 'jarvis.falKey';
