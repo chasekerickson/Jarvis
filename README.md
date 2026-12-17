@@ -67,6 +67,8 @@ Banana 3, with Nano Banana Lite as backup) first blends them into one wide panor
 fail, the photos are set side by side. Gemini then picks out the main things (up to 8), and fal's
 **SAM 3D** builds them all in a single run, with the hidden sides imagined, laid out as in the room.
 This needs the fal key (`&3dkey=…`). The cost is a few cents for the blend plus the SAM 3D run.
+If Google is too busy to pick things out (after a second round of tries), SAM 3D finds the
+furniture on its own (prompt "furniture"), so the scan still completes. (v36)
 Code: `app/src/scan/roomScan.ts`, `app/src/scan/panorama.ts`, `app/src/scan/ScanDock.tsx`.
 
 **Adding to a scan (v31).** While a scan is on screen, say "add this to the scan" (or "add this").

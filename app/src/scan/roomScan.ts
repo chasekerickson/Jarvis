@@ -78,9 +78,9 @@ export function pixelBoxes(things: Thing[], width: number, height: number) {
 }
 
 /** One picture → one 3D scene (a .glb with every picked-out thing in place). */
-async function buildScene(photo: Blob, look: RoomLook): Promise<Blob> {
+async function buildScene(photo: Blob, look: RoomLook | null): Promise<Blob> {
   const bitmap = await createImageBitmap(photo);
-  const boxes = pixelBoxes(look.things, bitmap.width, bitmap.height);
+  const boxes = pixelBoxes(look?.things ?? [], bitmap.width, bitmap.height);
   bitmap.close();
   const answer = await falRun('fal-ai/sam-3/3d-objects', {
     image_url: await toDataUrl(photo),
@@ -94,7 +94,7 @@ async function buildArea(
   photos: Blob[],
   screen: BuildScreen,
   alive: () => boolean,
-): Promise<{picture: Blob; model: Blob; look: RoomLook} | null> {
+): Promise<{picture: Blob; model: Blob; look: RoomLook | null} | null> {
   if (!hasFalKey()) {
     throw new Error('Room scans are built by fal. Add your fal key to the Jarvis address as &3dkey=…');
   }
@@ -107,16 +107,21 @@ async function buildArea(
   if (photos.length > 1 && !blended) screen.note('Could not blend the pictures, so they were set side by side.');
   screen.preview(URL.createObjectURL(picture), false);
   screen.status("Picking out what's in the room…");
-  const look = await lookAtRoom(picture, await toBase64(picture));
+  // If Google is too busy to pick things out, SAM 3D still builds the furniture it finds itself.
+  const look = await lookAtRoom(picture, await toBase64(picture)).catch(() => {
+    screen.note('Google was busy, so the 3D builder is finding the furniture on its own.');
+    return null;
+  });
   if (!alive()) return null;
-  screen.note(look.things.length ? `Found: ${look.things.map((t) => t.label).join(', ')}.` : '');
+  if (look?.things.length) screen.note(`Found: ${look.things.map((t) => t.label).join(', ')}.`);
   screen.status('Building the whole room in 3D with SAM 3D on fal (a minute or two)…');
   const model = await buildScene(picture, look);
   if (!alive()) return null;
   return {picture, model, look};
 }
 
-function sizeOf(look: RoomLook): ObjectInfo {
+function sizeOf(look: RoomLook | null): ObjectInfo | undefined {
+  if (!look) return undefined;
   const {name, remark, heightIn, widthIn, depthIn} = look;
   return {name, remark, heightIn, widthIn, depthIn};
 }

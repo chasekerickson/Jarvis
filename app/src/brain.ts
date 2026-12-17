@@ -159,8 +159,28 @@ const RESPONSE_SCHEMA = {
 
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 
-/** Sends one request, trying each Gemini model in turn until one is available. */
+/** How long to wait before going round the models again when Google was busy for all of them. */
+const BUSY_RETRY_MS = 2500;
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => (window.clearTimeout(timer), reject(new DOMException('Aborted', 'AbortError'))), {once: true});
+  });
+}
+
+/**
+ * Sends one request, trying each Gemini model in turn until one is available. If Google is
+ * busy for every model, it waits a moment and goes round once more before giving up.
+ */
 async function callGemini(body: object, signal?: AbortSignal, onlyModels?: string[]): Promise<{data: any; status: number; detail: string}> {
+  const first = await tryModels(body, signal, onlyModels);
+  if (![500, 503, 504].includes(first.status)) return first;
+  await pause(BUSY_RETRY_MS, signal);
+  return tryModels(body, signal, onlyModels);
+}
+
+async function tryModels(body: object, signal?: AbortSignal, onlyModels?: string[]): Promise<{data: any; status: number; detail: string}> {
   const key = getKey();
   if (!key) throw new JarvisError('I have no key yet, sir. Please add it to the app address.');
   const saved = localStorage.getItem(MODEL_STORAGE);
